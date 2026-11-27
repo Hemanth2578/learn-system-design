@@ -64,7 +64,7 @@ export function runCache(policy: Policy, capacity: number, accesses: readonly st
 }
 
 /** Small seeded PRNG (mulberry32) so a workload is the same on every render. */
-function seededRandom(seed: number): () => number {
+export function seededRandom(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;

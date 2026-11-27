@@ -1,0 +1,124 @@
+export const lesson = {
+  title: "Pub/sub and consumer groups",
+  summary: "How a partitioned log lets many independent services read the same events, in order, at their own pace.",
+  level: "intermediate",
+  order: 7,
+  minutes: 11,
+  prerequisites: ["concepts/queues"],
+};
+
+# Pub/sub and consumer groups
+
+## In plain words
+
+Think of a newspaper. The publisher prints once, and every subscriber gets a copy. Each household reads at its own pace, and if you were away you can ask for back issues. Publishers do not know who is reading, and readers do not slow the printing. Publish/subscribe works like this for software events: one service announces "order placed", and billing, shipping and analytics each receive it independently.
+
+**Key terms**
+
+- **Topic:** a named stream of events.
+- **Partition:** one ordered slice of a topic.
+- **Offset:** a reader's position in a partition.
+- **Consumer group:** readers that share the work of one topic.
+- **Lag:** how far behind the newest message a reader is.
+
+The queues lesson covered one queue with one set of workers. **Publish/subscribe** extends it: producers publish events to a **topic**, and any number of independent subscribers receive them. This is the backbone of event-driven systems, such as an order service announcing "order placed" to billing, shipping and analytics.
+
+## A partitioned log
+
+Streaming platforms store each topic as a **log** split into **partitions**. Each partition is an append-only, ordered sequence of messages. A producer picks the partition, usually by hashing a **key** (such as the order id), so all events for one key land in the same partition and stay in order.
+
+Readers track their position in each partition with an **offset**. Because the log is retained, a reader can rewind and replay, which is handy after fixing a bug.
+
+## Consumer groups
+
+A **consumer group** is a set of consumers that share the work of reading a topic.
+
+- Each partition is read by **exactly one** consumer in the group at a time. That preserves order within a partition.
+- Different groups each get **every** message. Billing and analytics each form their own group and read independently.
+- If a consumer joins, leaves or crashes, the group **rebalances**: partitions are reassigned, and reading pauses briefly.
+
+<ConsumerGroupDemo />
+
+Raise the consumers above the number of partitions: the extra ones sit idle. The partition count is the ceiling on parallelism, so choose it with future growth in mind, because changing it later is disruptive and can break key-to-partition ordering.
+
+## Lag
+
+**Consumer lag** is how far behind a consumer is: the newest offset minus the one it has processed. It is the key health metric of a pipeline. Rising lag means consumers cannot keep up, and the fix is more consumers (up to the partition count) or faster processing.
+
+## Ordering and delivery
+
+- Ordering is guaranteed **only within a partition**. If events for one order must stay in sequence, give them the same key.
+- Consumers commit offsets after processing. If a consumer crashes between processing and committing, the message is processed again, so handlers should be **idempotent** (see the queues lesson).
+
+## Queue or pub/sub?
+
+Use a work queue when each task should be done once by any worker. Use pub/sub when several different systems care about the same event.
+
+## When to use it, and when not to
+
+Use pub/sub when several different systems care about the same event, when you want services to know nothing about each other, for analytics pipelines, and when replaying history is valuable.
+
+Use a plain work queue instead when each task should be done once by any worker. Avoid it for request-and-reply interactions, where the caller needs an answer.
+
+## How to use it, step by step
+
+1. **Define events** as immutable facts in the past tense ("OrderPlaced"), with a versioned schema.
+2. **Choose a key** so related events land in the same partition and stay in order.
+3. **Choose the partition count** with growth in mind, because it caps parallelism and is hard to change.
+4. **Give each downstream service its own consumer group.**
+5. **Commit offsets after processing,** not before.
+6. **Make consumers idempotent.**
+7. **Set retention** to allow replay, and plan schema evolution.
+8. **Monitor lag** per group.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Decouples producers from any number of consumers | Eventual consistency, and harder to trace a flow |
+| Replay and independent pace | Ordering only within a partition |
+| Scales through partitions | Partition count and key choice are hard to change |
+| Natural fit for event-driven design | Needs careful schema and duplicate handling |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "How many partitions?" | Enough for target parallelism and growth, but not so many that overhead grows. It caps the useful consumers |
+| "How do you keep events for one order in sequence?" | Use the order id as the key, so they share a partition |
+| "A consumer is too slow." | Watch lag, add consumers up to the partition count, speed up processing, or add partitions |
+| "Queue or log?" | A queue deletes after handling. A log retains for replay and many readers |
+| "How do you change an event's shape?" | Versioned schemas, additive changes, and compatible readers |
+
+## Common mistakes
+
+- Too few partitions, so consumers cannot scale.
+- A hot key that overloads one partition.
+- Treating the event log as a database you query.
+- Putting huge payloads in messages instead of references.
+- No schema versioning.
+
+<Callout type="interview">
+  "The order service publishes OrderPlaced events keyed by order id, so each order's events stay in order. Billing, shipping and analytics are separate consumer groups, each at its own pace. Consumers are idempotent, I would watch lag per group, and I would size partitions for the parallelism we expect."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="A topic has 8 partitions, and a consumer group has 12 consumers. How many consumers do useful work?"
+  options={["8", "12", "4", "All 12 share the work equally"]}
+  answer={0}
+  explanation="Each partition is read by one consumer in the group, so with 8 partitions at most 8 consumers are busy. The other 4 are idle."
+/>
+
+<Quiz
+  question="Where does a partitioned log guarantee message order?"
+  options={[
+    "Across the whole topic.",
+    "Across all partitions of all topics.",
+    "Within a single partition.",
+    "Nowhere. Order is never guaranteed.",
+  ]}
+  answer={2}
+  explanation="Each partition is an ordered log. To keep related events in order, send them to the same partition with the same key."
+/>

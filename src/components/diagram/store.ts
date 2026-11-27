@@ -32,6 +32,8 @@ interface Core {
   running: boolean;
   /** The case study being worked on, or null in the free playground. */
   study: StudyConfig | null;
+  /** Bumped when a whole design is loaded, so the canvas can fit it to the screen. */
+  layoutVersion: number;
 }
 
 interface Derived {
@@ -151,11 +153,14 @@ export const useDesignStore = create<DesignState>()((set, get) => {
   const apply = (partial: Partial<Core & Pick<Actions, "timeline">>) =>
     set((s) => ({ ...partial, ...derive({ ...s, ...partial }) }));
 
+  const nextLayout = () => get().layoutVersion + 1;
+
   const initial = starter();
   return {
     ...initial,
     running: false,
     study: null,
+    layoutVersion: 0,
     timeline: emptyTimeline<Snapshot>(),
     ...derive({ ...initial, study: null }),
 
@@ -238,16 +243,21 @@ export const useDesignStore = create<DesignState>()((set, get) => {
 
     enterStudy: (study) => {
       if (get().study?.id === study.id) return;
-      apply({ ...fromSaved(study.starter), study, timeline: emptyTimeline<Snapshot>() });
+      apply({ ...fromSaved(study.starter), study, timeline: emptyTimeline<Snapshot>(), layoutVersion: nextLayout() });
     },
 
     loadStudy: (study, which) => {
-      apply({ ...fromSaved(which === "solution" ? study.solution : study.starter), study, timeline: recorded() });
+      apply({
+        ...fromSaved(which === "solution" ? study.solution : study.starter),
+        study,
+        timeline: recorded(),
+        layoutVersion: nextLayout(),
+      });
     },
 
     clearStudy: () => {
       if (get().study === null) return;
-      apply({ ...starter(), study: null, timeline: emptyTimeline<Snapshot>() });
+      apply({ ...starter(), study: null, timeline: emptyTimeline<Snapshot>(), layoutVersion: nextLayout() });
     },
 
     toggleFailed: (id) => {
@@ -279,7 +289,7 @@ export const useDesignStore = create<DesignState>()((set, get) => {
 
     reset: () => {
       const { study } = get();
-      apply({ ...(study ? fromSaved(study.starter) : starter()), timeline: recorded() });
+      apply({ ...(study ? fromSaved(study.starter) : starter()), timeline: recorded(), layoutVersion: nextLayout() });
     },
 
     exportDesign: () => {
@@ -301,7 +311,7 @@ export const useDesignStore = create<DesignState>()((set, get) => {
       const parsed = parseDesign(text);
       if (!parsed.ok) return parsed.error;
       if (topoSort(parsed.value) === null) return "The design has a loop. Requests must flow one way.";
-      apply({ ...fromSaved(parsed.value), timeline: recorded() });
+      apply({ ...fromSaved(parsed.value), timeline: recorded(), layoutVersion: nextLayout() });
       return null;
     },
   };

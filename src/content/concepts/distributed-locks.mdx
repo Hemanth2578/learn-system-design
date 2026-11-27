@@ -1,0 +1,133 @@
+export const lesson = {
+  title: "Distributed locks and fencing",
+  summary: "Why a lock with an expiry is not enough to protect shared data, and how fencing tokens fix it.",
+  level: "advanced",
+  order: 6,
+  minutes: 11,
+  prerequisites: ["concepts/consensus"],
+};
+
+# Distributed locks and fencing
+
+## In plain words
+
+There is one key to a shared storeroom. Whoever holds the key may go in; everyone else waits. To stop a forgotten key blocking the room forever, each key expires after a set time. Now imagine a person takes the key, falls asleep for an hour, and the key expires. Someone else takes a new key and goes in. The sleeper wakes up, still believing they hold the key, and walks in too. The fix is to have the **door** check a ticket number that goes up each time a key is issued, and turn away the old one.
+
+**Key terms**
+
+- **Mutual exclusion:** only one actor may do something at a time.
+- **Lease:** a lock that expires after a set time.
+- **Fencing token:** a number that increases with each grant, checked by the resource.
+- **Optimistic concurrency:** check a version at write time instead of locking.
+
+Sometimes only one process at a time may do a job: run the nightly report, act as the leader, update a shared file. On one machine a mutex does this. Across machines you need a **distributed lock**, held in a service that all of them can reach.
+
+## Why locks need an expiry
+
+A process that takes a lock and then crashes would hold it forever. So distributed locks are **leases**: the lock is granted for a limited time, after which it expires and someone else can take it. The holder can renew the lease while it is still working.
+
+## The trap
+
+A lease says "you may hold this until time T". It does **not** stop a process from acting after T. Consider:
+
+1. Client A takes the lock, with a 2-second lease.
+2. A pauses for 4 seconds. This could be a long garbage collection, a stalled network or a suspended virtual machine.
+3. The lease expires. Client B takes the lock and starts writing.
+4. A wakes up. It does not know any time has passed, and still believes it holds the lock. It writes.
+
+Now two clients are writing, and the data can be corrupted. No amount of checking the clock first helps, because the pause can happen **after** the check and before the write.
+
+<LockDemo />
+
+Run the scenario with a long pause and fencing off, then turn fencing on.
+
+## Fencing tokens
+
+The fix is a **fencing token**: a number that **increases** every time the lock is granted. The client sends its token with every write. The **storage** remembers the highest token it has seen and **rejects** any write with a lower one.
+
+In the example, B holds token 2. When A's delayed write arrives with token 1, the storage refuses it. Safety no longer depends on A knowing its lease expired. It depends on the storage, which is the one party that sees the real order of events.
+
+This requires the resource itself to check tokens. If it cannot, a lock alone cannot make it safe.
+
+## What to use
+
+- A coordination service built on consensus (for example etcd or ZooKeeper) can grant locks with monotonically increasing numbers.
+- Locks built on a single node, or on timing assumptions across several, may be fine for **efficiency** (avoiding duplicate work) but are not safe for **correctness**.
+
+## Often, avoid the lock
+
+- Use **optimistic concurrency**: read a version, and make the write conditional on the version still matching.
+- Make operations **idempotent**, so running one twice does no harm.
+- Route all changes for a key to **one owner** (a partition leader) so no lock is needed.
+
+## When to use it, and when not to
+
+Use a lock when exactly one actor should do something, either for **efficiency** (avoid doing the same expensive job twice) or, with fencing, for **correctness** (never two writers at once). Typical uses are leader duties, scheduled jobs and exclusive access to a shared resource.
+
+Often you can avoid a lock: make operations idempotent, use optimistic concurrency with a version check, or route all writes for a key to a single owner or a single consumer.
+
+## How to use it, step by step
+
+1. **Ask whether you need a lock at all.** Prefer conditional updates and single owners.
+2. **Use a lock service built on consensus,** not a single node and not timing assumptions.
+3. **Acquire with a lease,** and renew it with heartbeats while working.
+4. **Get a fencing token** with each grant.
+5. **Send the token with every write,** and make the resource reject tokens older than the newest it has seen.
+6. **Stop work if you lose the lease,** and keep the critical section short.
+7. **Test with pauses:** freeze a client and check that data stays safe.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Simple model: one holder at a time | A lease alone cannot stop a paused holder acting late |
+| Efficient for avoiding duplicated work | Depends on a lock service being available |
+| With fencing, safe for correctness | The protected resource must check tokens |
+| Familiar to developers | Easy to overuse, which hurts throughput |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "Is a Redis lock safe?" | Fine for efficiency. For correctness it is not enough on its own, because pauses and clock effects can let two holders act. Add fencing, or use a consensus-based service |
+| "What if the lock holder pauses?" | Its lease can expire while it is frozen. A fencing token lets the resource reject its late write |
+| "How long should the lease be?" | Long enough to finish normal work and renew, short enough that a dead holder is replaced quickly |
+| "What are the alternatives?" | Optimistic concurrency, compare-and-set, idempotent operations, a single consumer per key |
+| "Where does the token get checked?" | In the storage or resource itself, the only party that sees the true order of writes |
+
+## Common mistakes
+
+- Trusting the clock check before a write.
+- No fencing token on a resource that must stay correct.
+- Holding a lock across slow or unreliable calls.
+- Using locks as the default coordination tool for everything.
+
+<Callout type="interview">
+  "I would first try to avoid the lock with a conditional update on a version column. If I really need mutual exclusion, I would take a lease from a consensus-backed service that also returns a fencing token, and send that token with every write so the storage rejects a stale holder."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="A lock holder pauses past its lease, and another client takes the lock. What stops the first client's late write from corrupting data?"
+  options={[
+    "Checking the clock before writing.",
+    "A longer lease.",
+    "A fencing token that the storage checks.",
+    "Retrying the write.",
+  ]}
+  answer={2}
+  explanation="The pause can happen after any check, so only the storage can be trusted to refuse a write with an older token."
+/>
+
+<Quiz
+  question="What happens when a client holding a lease freezes past the lease time?"
+  options={[
+    "Another client can acquire the lock.",
+    "The lock stays held forever.",
+    "The client is automatically told it lost the lock.",
+    "The lock is handed to the same client again.",
+  ]}
+  answer={0}
+  explanation="The lease expires on the clock, regardless of whether the holder is still running. The frozen client has no way of knowing."
+/>

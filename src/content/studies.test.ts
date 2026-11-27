@@ -5,8 +5,22 @@ import { simulate } from "@/sim";
 import { STUDIES, findStudy } from "./studies";
 
 describe("case study content", () => {
-  it("has the three studies with unique ids", () => {
-    expect(STUDIES.map((s) => s.id)).toEqual(["url-shortener", "news-feed", "chat-system"]);
+  it("has the studies, with unique ids", () => {
+    expect(STUDIES.map((s) => s.id)).toEqual([
+      "url-shortener",
+      "rate-limiter",
+      "news-feed",
+      "typeahead",
+      "notification-system",
+      "file-sync",
+      "chat-system",
+      "video-streaming",
+      "web-crawler",
+      "ride-sharing",
+      "payments",
+      "key-value-store",
+      "ticket-booking",
+    ]);
     expect(findStudy("news-feed")?.title).toMatch(/feed/i);
     expect(findStudy("nope")).toBeUndefined();
   });

@@ -1,0 +1,108 @@
+export const lesson = {
+  title: "Design file storage and sync",
+  summary: "Store files durably, upload only what changed, and keep every device up to date, the way a cloud drive does.",
+  level: "intermediate",
+  order: 5,
+  minutes: 10,
+  prerequisites: ["concepts/databases", "concepts/queues", "concepts/caching"],
+};
+
+# Design file storage and sync
+
+A cloud drive keeps your files safe and makes the same folder appear on your laptop, phone and a colleague's machine. It looks like "upload a file, download a file", but the interesting problems are about **big files that change a little**, and about **telling every device what changed**.
+
+## Requirements
+
+**Functional**
+
+- Upload, download and delete files and folders.
+- Sync changes automatically across a user's devices.
+- Keep version history, and share files with others.
+
+**Non-functional**
+
+- **Durable.** Losing a file is the worst failure. Data must survive disk and data centre loss.
+- **Efficient.** Editing one page of a large file should not re-upload all of it.
+- **Consistent.** Every device must end up agreeing on what the folder contains.
+- **Resumable.** Uploads over poor connections must continue after a break.
+
+## Back-of-envelope estimate
+
+Assume 10 million daily users, each syncing about 20 times a day.
+
+| Quantity | Calculation | Result |
+| --- | --- | --- |
+| Sync operations per day | 10,000,000 x 20 | 200 million |
+| Average rate | 200,000,000 / 86,400 | about 2,300 per second |
+| Peak rate | about 4 times the average | about 10,000 per second |
+| Split | 60% lookups and downloads, 40% block uploads | 6,000 reads and 4,000 writes |
+| Stored data | 10,000,000 users x about 2 GB | about 20 PB |
+
+Two things stand out. The data is huge and mostly **cold**, which points to cheap, durable [object storage](/learn/concepts/databases). And the questions devices ask ("what changed?") are tiny and far more frequent than the uploads.
+
+## Shaping the design
+
+### Split files into blocks
+
+The client cuts each file into **blocks** of a few megabytes and computes a hash of each. Blocks are stored by their hash in object storage. This one idea buys three things:
+
+- **Delta sync.** Edit one part of a large file and only the changed blocks upload. The others keep the same hash.
+- **Deduplication.** If a block with that hash already exists, even from another user's identical file, it is not uploaded again. The client asks the server which hashes it is missing.
+- **Resumable uploads.** A failed upload resumes at the next block.
+
+### Separate the blocks from the metadata
+
+- **Block store:** immutable blobs in partitioned object storage. Because a block never changes, there are no conflicts and it caches and replicates trivially.
+- **Metadata database:** the small, important records: file names, folders, versions, and the **list of block hashes** that make up each file version. This needs strong consistency, so it lives in a transactional database. Committing a new version is one atomic update.
+
+A [cache](/learn/concepts/caching) in front of the metadata answers the constant "has anything changed?" questions.
+
+### Telling other devices
+
+When one device commits a change, the others must find out. The upload path publishes a change event onto a [queue](/learn/concepts/queues), and a notification service tells connected devices to fetch the new metadata (through a held-open connection or a push). The saver never waits for that fan-out.
+
+### Conflicts
+
+Two devices edit the same file offline. When both come back, there are two versions of the same file with the same parent, and neither is newer. Silently picking one would lose someone's work, so common systems **keep both**, saving one as a "conflicted copy" for the user to resolve. This is the situation the [conflict resolution lesson](/learn/concepts/conflict-resolution) describes.
+
+## What the checker looks at
+
+It sends 10,000 operations per second, 60% reads. It expects nothing above 80% load, object storage for blocks and a database for metadata, a cache for metadata reads, a queue for change notifications with consumers that keep up, partitioned block storage, no single point of failure, and survival of an app server loss.
+
+<Callout type="note">
+  The simulator folds metadata commits into block writes and cannot model deduplication or conflicts. Those are design reasoning, not something the checker can test.
+</Callout>
+
+<StudyLink id="file-sync">Design it on the canvas</StudyLink>
+
+## Trade-offs to think about afterwards
+
+- Bigger blocks mean less metadata but more wasted upload per edit. How would you choose a size?
+- Deduplicating across users saves space but can reveal that someone else has a file. Is that acceptable?
+- How do you let a user stop syncing a huge folder to a phone, and still see it?
+
+## Check your understanding
+
+<Quiz
+  question="Why split files into blocks and store them by hash?"
+  options={[
+    "To make each file larger.",
+    "So only changed blocks are uploaded, identical blocks are stored once, and uploads can resume.",
+    "Because object storage cannot hold large files.",
+    "To avoid needing a metadata database.",
+  ]}
+  answer={1}
+  explanation="Content-addressed blocks give delta sync, deduplication and resumability. Unchanged blocks keep their hash, so they are never sent again."
+/>
+
+<Quiz
+  question="Two devices edit the same file while offline, then reconnect. What do most sync services do?"
+  options={[
+    "Keep the later edit and discard the other.",
+    "Delete both and ask the user to start again.",
+    "Keep both versions, saving one as a conflicted copy for the user to resolve.",
+    "Merge the bytes automatically.",
+  ]}
+  answer={2}
+  explanation="Neither edit is known to be newer, and picking one silently loses work. Keeping both is the safe choice."
+/>

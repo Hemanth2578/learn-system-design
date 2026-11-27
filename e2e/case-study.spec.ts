@@ -21,8 +21,18 @@ test("the checker scores the starter, a sample solution, and undo restores the s
 test("every study's sample solution passes every check", async ({ page }) => {
   for (const [id, total] of [
     ["url-shortener", 6],
+    ["rate-limiter", 6],
     ["news-feed", 8],
+    ["typeahead", 9],
+    ["notification-system", 8],
     ["chat-system", 8],
+    ["video-streaming", 9],
+    ["web-crawler", 9],
+    ["file-sync", 10],
+    ["ride-sharing", 8],
+    ["payments", 10],
+    ["key-value-store", 8],
+    ["ticket-booking", 11],
   ] as const) {
     await page.goto(`/design/${id}`, ready);
     const checks = page.getByRole("region", { name: "Design checks" });

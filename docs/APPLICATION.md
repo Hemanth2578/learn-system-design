@@ -52,9 +52,15 @@ This document describes the whole application: what it is, how it is built, whic
 | `/design/<study>` | The same canvas in guided mode, with a starter design, a rubric, and a sample solution |
 | `/sitemap.xml`, `/robots.txt`, `/opengraph-image` | Generated metadata |
 
-**Concept lessons** (in order): Scalability and load balancing, Replication, Partitioning, Caching, Consistency and transactions, Message queues and streams.
+**Concept lessons (28), in three levels.** Each has an interactive widget and two quizzes.
 
-**Case studies:** URL shortener, News feed, Chat system.
+| Level | Lessons |
+| --- | --- |
+| Beginner (7) | How to approach an interview (with an estimator), How a request travels, Scalability and load balancing, APIs and pagination, Databases and indexing, Caching, Availability |
+| Intermediate (12) | Load balancing algorithms, Replication, Partitioning, Consistent hashing, Rate limiting, Message queues, Pub/sub and consumer groups, Resilience (retries, breakers), Search, Unique ids, Bloom filters, Observability and error budgets |
+| Advanced (9) | Consistency and transactions, Consensus and leader election, Distributed transactions (2PC, sagas), Conflict resolution (clocks, CRDTs), Gossip and failure detection, Distributed locks and fencing, Multi-region design, Stream processing, Autoscaling and load shedding |
+
+**Case studies (13), each with a guided canvas and a rubric:** URL shortener (beginner); Rate limiter, News feed, Typeahead suggestions, Notification system, File storage and sync (intermediate); Chat system, Video streaming, Web crawler, Ride sharing, Payments, Distributed key-value store, Ticket booking (advanced).
 
 **Playground features.** Nine components (client, load balancer, app server, cache, SQL database, NoSQL database, message queue, CDN, object store). Drag from the palette or press to add. Connect with edges. Edit replicas, shards and cache hit ratio. Give each connection a route: all requests, reads only, or writes only. Run the simulation, inject a failure, undo and redo, export and import designs as JSON.
 
@@ -103,9 +109,10 @@ src/
                           timeline.ts   undo/redo bookkeeping
                           models.ts     component capacities and latencies
                           graph.ts      topological sort, reachability
-  lib/                    lessons.ts    catalog, ordering, prerequisites, validation
+  lib/                    lessons.ts    catalog, levels, ordering, prerequisites, validation
                           progress.ts   localStorage format
                           widgets/      replication, partitioning, caching, quorum, backlog
+                                        foundations, traffic, data, distributed (22 more models)
   content/                concepts/*.mdx, case-studies/*.mdx
                           registry.ts   lists lessons, fails the build on bad metadata
                           studies.ts    starter, solution and rubric per case study
@@ -219,19 +226,51 @@ Each lesson is an `.mdx` file that exports a `lesson` object (title, summary, or
 
 Inside lessons, authors can use `Callout`, `Quiz`, `StudyLink` and the six widgets without importing anything.
 
+### 6.1a The standard concept lesson structure
+
+Every concept lesson follows the same structure, so a learner always knows where to look, and the lessons teach for interviews and not only for understanding. The structure is enforced by the end-to-end suite, which fails if any concept lesson lacks a section.
+
+| Section | Purpose | Written for |
+| --- | --- | --- |
+| **In plain words** | An everyday analogy and a short list of key terms, before any jargon | A complete beginner |
+| The explanation and widget | What it is, how it works, and something to push on | Everyone |
+| **When to use it, and when not to** | The conditions that make it the right tool, and the ones that make it the wrong one | A designer making a choice |
+| **How to use it, step by step** | A numbered procedure to apply it | An engineer implementing it |
+| **Pros and cons** | A table of benefits and costs, by option where there are several | Interview trade-off discussion |
+| **Trade-offs interviewers probe** | A table of the follow-up questions asked in a design interview, with what a strong answer covers | Interview preparation |
+| **Common mistakes** | The errors that cost marks in interviews and cause incidents at work | Everyone |
+| **In the interview** (violet callout) | A short example of how to say it aloud | Interview practice |
+| **Check your understanding** | Two quiz questions | Self-check |
+
+The intent behind the trade-off tables is the way large technology companies score design interviews. Interviewers rarely ask "what is a cache?". They ask "your cache and database disagree, what do you do?", and score whether the candidate names the trade-off, picks an option for a stated reason, and notes what would change the decision. Each table lists those questions for its topic.
+
 ### 6.2 Lesson graph
 
-| Lesson | Order | Prerequisites |
+Every lesson also has a **level** (beginner, intermediate, advanced). Reading order is by track, then level, then `order` within the level, so the same order number can be reused in different levels, and "next lesson" links flow from beginner to advanced.
+
+| Lesson | Level | Prerequisites |
 | --- | --- | --- |
-| Scalability and load balancing | 1 | none |
-| Replication | 2 | Scalability |
-| Partitioning | 3 | Scalability |
-| Caching | 4 | Scalability |
-| Consistency and transactions | 5 | Replication |
-| Message queues and streams | 6 | Scalability |
-| URL shortener | case 1 | Scalability, Caching |
-| News feed | case 2 | Queues, Caching, Partitioning |
-| Chat system | case 3 | Queues, Partitioning, Consistency |
+| Interview framework, Request path, APIs, Databases, Availability | Beginner | none |
+| Scalability | Beginner | none |
+| Caching | Beginner | Scalability |
+| Load balancing | Intermediate | Scalability |
+| Replication, Queues, Resilience | Intermediate | Scalability |
+| Partitioning | Intermediate | Scalability |
+| Consistent hashing, Unique ids | Intermediate | Partitioning |
+| Rate limiting | Intermediate | APIs |
+| Pub/sub | Intermediate | Queues |
+| Search | Intermediate | Databases |
+| Bloom filters | Intermediate | Caching |
+| Observability | Intermediate | Availability |
+| Consistency, Transactions, Conflict resolution | Advanced | Replication or Consistency |
+| Consensus, Multi-region | Advanced | Replication, Consistency |
+| Gossip | Advanced | Replication |
+| Distributed locks | Advanced | Consensus |
+| Stream processing | Advanced | Pub/sub |
+| Autoscaling | Advanced | Resilience |
+| URL shortener (case) | Beginner | Scalability, Caching |
+| News feed (case) | Intermediate | Queues, Caching, Partitioning |
+| Chat system (case) | Advanced | Queues, Partitioning, Consistency |
 
 Prerequisites are **advisory**. A lesson shows a note linking to what it builds on, but never blocks reading.
 
@@ -251,6 +290,21 @@ Every widget is a thin React component over a **pure, tested model** in `src/lib
 | Cache demo | `caching.ts` | Compare LRU, LFU and FIFO over uniform, skewed and scan traffic |
 | Quorum demo | `quorum.ts` | Change N, W and R and see whether a read is guaranteed to be fresh |
 | Backlog demo | `backlog.ts` | Send a burst into a queue and see the backlog and drain time |
+
+---
+
+### 6.5 The full set of widget models
+
+Beyond the first six widgets, every other lesson has one. Their pure models live in four files, grouped by theme, each with its own test file:
+
+| File | Models | Lessons they serve |
+| --- | --- | --- |
+| `foundations.ts` | Estimation, request path latency, pagination under change, B-tree index cost, availability, error budgets | Interview framework, Request path, APIs, Databases, Availability, Observability |
+| `traffic.ts` | Balancing algorithms, consistent-hash ring, four rate limiters, retries, backoff, circuit breaker, autoscaling | Load balancing, Consistent hashing, Rate limiting, Resilience, Autoscaling |
+| `data.ts` | Snowflake ids, Bloom filter, inverted index and TF-IDF, stream windows and watermarks, consumer groups | Unique ids, Bloom filters, Search, Stream processing, Pub/sub |
+| `distributed.ts` | Quorums and elections, two-phase commit and sagas, vector clocks and CRDT counters, gossip, leases and fencing, multi-region latency | Consensus, Transactions, Conflict resolution, Gossip, Distributed locks, Multi-region |
+
+The React widgets for these are in four matching files under `components/learn/widgets/`. All of them are deterministic: any randomness uses a seeded generator, so a widget shows the same result on every render and a test can assert on it.
 
 ---
 
@@ -296,6 +350,49 @@ This section answers two questions for each concept: **why is it in the course**
 - **What it covers.** Decoupling, burst absorption, backlog and drain time, queues versus logs, at-most-once, at-least-once and exactly-once, idempotent consumers, backpressure.
 - **How the app shows it.** The engine separates user-facing errors from queued backlog. The widget plots backlog over time for a burst and computes the drain time.
 
+### 7.1a The wider curriculum, by level
+
+The first six lessons were the core of the original request. The curriculum was then widened to cover what a system design interview actually asks, from the first minute to the hardest follow-up. The levels follow how a candidate's answer deepens during an interview.
+
+**Beginner: the vocabulary and the habits.** These are what an interviewer expects from everyone, and what makes the later material make sense.
+
+| Lesson | Why it is in the course | What the widget lets you do |
+| --- | --- | --- |
+| Interview framework | A repeatable structure, and back-of-envelope estimation, which decides almost every later choice | Turn users and actions into rates, storage and server counts |
+| Request path | Latency is mostly round trips, and this explains DNS, TLS, keep-alive and CDNs | Toggle each step and watch the time budget change |
+| APIs and pagination | The interface is the first thing designed, and retries make idempotency essential | Page through a changing feed with offset and cursor |
+| Databases and indexing | Choosing storage from access patterns is asked in every design | Move rows and matches, and see scan versus index cost, and write cost |
+| Availability | Turns "highly available" into arithmetic with nines, series and parallel | Build a chain of components and add redundancy |
+
+**Intermediate: the building blocks.** The standard components and techniques that appear in most designs.
+
+| Lesson | Why it is in the course | What the widget lets you do |
+| --- | --- | --- |
+| Load balancing algorithms | The choice of algorithm matters when requests or servers differ | Run five algorithms against uneven requests and servers |
+| Consistent hashing | The answer to resizing caches and partitioned stores without moving everything | Add a node and compare keys moved against hash mod N |
+| Rate limiting | A near-universal interview topic and a real protection mechanism | Run four algorithms against a boundary burst |
+| Pub/sub and consumer groups | How event-driven systems fan out events in order | Resize a consumer group and watch lag and idle consumers |
+| Resilience | One failing dependency must not take everything down | Watch retry amplification, jitter and a circuit breaker |
+| Search | Full-text search is a distinct storage problem | Query a small inverted index and see TF-IDF scores |
+| Unique ids | Asked directly, and a lesson in coordination-free design | Generate Snowflake ids and cause a collision on purpose |
+| Bloom filters | The standard example of trading exactness for space | Tune bits and hashes, and see theory against measurement |
+| Observability | Operating the system, and SLOs as the language of reliability | Change an error rate and see the burn rate and remaining budget |
+
+**Advanced: distributed systems under failure.** The follow-up questions that separate a good answer from a great one.
+
+| Lesson | Why it is in the course | What the widget lets you do |
+| --- | --- | --- |
+| Consensus and leader election | How "who is the leader" is agreed safely, and why majorities prevent split brain | Crash nodes and split the network, then see who can still elect |
+| Distributed transactions | All-or-nothing across services, and why two-phase commit blocks | Crash the coordinator, or fail a saga step and watch compensation |
+| Conflict resolution | What to do when two replicas change the same data | Compare last write wins against a counter CRDT |
+| Gossip and failure detection | How large clusters share state with no coordinator | Grow the cluster and watch rounds grow only logarithmically |
+| Distributed locks and fencing | Why a lock with an expiry is unsafe without fencing tokens | Freeze a lock holder, with and without fencing |
+| Multi-region design | Latency, disaster recovery and the RPO and RTO trade-offs | Pick a write path and a user region, then fail the leader |
+| Stream processing | Event time, windows and late data in continuous pipelines | Change lateness and see events dropped |
+| Autoscaling and load shedding | What happens in the gap before new capacity arrives | Spike the traffic and compare shedding on and off |
+
+Two selection rules guided the additions. First, **cover the questions interviewers really ask**, but also the follow-up that exposes how deeply a candidate understands the answer. Second, **every lesson must have something to push on**: a topic that cannot be made interactive, such as a pure vocabulary list, was folded into a larger lesson instead.
+
 ### 7.2 Case studies
 
 The case studies were chosen so that **each one stresses a different mix of the concepts**, and together they cover the three most common interview shapes.
@@ -308,7 +405,44 @@ The case studies were chosen so that **each one stresses a different mix of the 
 
 Each follows the same structure, because the structure is itself a skill: **requirements, back-of-envelope estimate, design reasoning, trade-offs, then build it and be checked**.
 
-#### Numbers behind each estimate
+#### Five more case studies
+
+These were added to cover the other classic interview problems, again choosing each for a **different dominant pressure**, so that no two are solved by the same trick.
+
+| Case study | Level | Dominant pressure | Concepts combined | What a good solution shows |
+| --- | --- | --- | --- | --- |
+| **Rate limiter** | Intermediate | 100,000 counter updates per second, all writes, within about 10 ms | In-memory stores, sharding, replication, fail-open thinking | Counters belong in memory and are partitioned by user. A disk-backed database cannot take the write rate |
+| **Typeahead suggestions** | Intermediate | 40,000 tiny, repetitive reads per second | CDN, caching, offline updates through a queue, prefix tables | Precompute the answers and serve most of them before they reach a server |
+| **Notification system** | Intermediate | Bursts through slow, rate-limited third parties | Queues, cached preferences, workers, retries, idempotency | Accept fast, send later, and keep urgent messages out of the same queue as campaigns |
+| **Video streaming** | Advanced | A million segment requests per second and terabits of bandwidth | CDN, object storage, transcoding queue, partitioning | Almost everything is served at the edge, and the origin is sized for the misses |
+| **Web crawler** | Advanced | 20,000 URLs per second, repeats, and hundreds of terabytes a week | Queue as the frontier, a Bloom-filter-style check, sharded object storage | Skip what was seen cheaply, and partition the page store from the start |
+
+Each study states its estimate in the lesson, and the same numbers define the rubric workload. The tests check that every sample solution passes every check and that every starter fails at least half of them, so the rubric cannot drift from the engine.
+
+| | Rate limiter | Typeahead | Notification system | Video streaming | Web crawler |
+| --- | --- | --- | --- | --- | --- |
+| Starting assumption | 50,000 API requests per second | 200M searches a day, 5 requests each | 100M users, 2 notifications a day | 5M concurrent viewers | 10,000 new pages per second |
+| Average rate | n/a | about 11,600/s | about 2,300/s | n/a | n/a |
+| Peak used by the rubric | 100,000/s, all writes | 40,000/s, 99% reads | 20,000/s, 60% writes | 1,000,000/s, 99.9% reads | 20,000/s, half lookups |
+| Key sizing result | About 2 GB of counters, so memory | CDN hit ratio decides the origin load | Worker pool must drain the burst | About 15 Tbps, so the CDN carries nearly all of it | About 600 TB a week of pages |
+
+#### Five further case studies
+
+A third batch rounds out the set. Each was chosen because it stresses something the first eight do not.
+
+| Case study | Level | Dominant pressure | What is new about it |
+| --- | --- | --- | --- |
+| **File storage and sync** | Intermediate | Huge cold data, and telling every device what changed | Splitting files into content-addressed blocks (delta sync, deduplication), separating blocks from metadata, and sync conflicts |
+| **Ride sharing** | Advanced | 75,000 location writes per second over a tiny, short-lived data set | Geographic partitioning and hot cells, and the atomic claim that matches a driver exactly once |
+| **Payments** | Advanced | Correctness rather than throughput | Idempotency keys, a double-entry ledger, unknown outcomes from providers, reconciliation and the outbox pattern |
+| **Distributed key-value store** | Advanced | 200,000 operations per second, scaled by adding nodes | A Dynamo-style design: consistent hashing, replication to the next nodes, quorums, hinted handoff, gossip and LSM storage. It also explains where a cache fits |
+| **Ticket booking** | Advanced | A thundering herd on a scarce resource | Never selling a seat twice with an atomic conditional update, seat holds with expiry, and a virtual waiting room |
+
+Their rubric workloads are 10,000 requests per second (file sync), 80,000 (ride sharing, 94% writes), 5,000 (payments, half writes), 200,000 (key-value store, 80% reads) and 30,000 (ticket booking, 85% reads).
+
+Two of these lessons carry an explicit caution that the simulator cannot show everything. In ticket booking, the simulator spreads load evenly across shards, whereas one hot event is one hot shard, which is why the waiting room matters. In payments, the checker confirms capacity and structure, while correctness comes from the idempotency, ledger and outbox patterns that no throughput test can verify.
+
+#### Numbers behind each of the first three estimates
 
 | | URL shortener | News feed | Chat system |
 | --- | --- | --- | --- |
@@ -406,8 +540,8 @@ Besides teaching system design, the application applies it. These are the decisi
 
 | Layer | Tool | Size | What it covers |
 | --- | --- | --- | --- |
-| Unit | Vitest | 140 tests in 13 files | The engine, the rubric, serialization, undo, lesson catalog, progress, every widget model, and the case-study content |
-| End-to-end | Playwright | 38 tests | Lesson flow and progress persistence, the playground (find a bottleneck, fix it, undo), export and import, the case-study checker, a real 404, the sitemap, small-screen layout, and accessibility |
+| Unit | Vitest | 316 tests in 17 files | The engine, the rubric, serialization, undo, lesson catalog, progress, every widget model, and the case-study content |
+| End-to-end | Playwright | 65 tests | Lesson flow and progress persistence, the playground (find a bottleneck, fix it, undo), export and import, the case-study checker, a real 404, the sitemap, small-screen layout, and accessibility |
 
 Testing practices that mattered:
 
@@ -467,8 +601,9 @@ npm run e2e          # Playwright against a production build
 
 **Possible next steps:**
 
-- More lessons: consensus and leader election, rate limiting, search, observability.
-- More case studies: rate limiter, ride sharing, video streaming.
+- More case studies, each with a starter, a sample solution and a rubric on the canvas: a distributed message queue, a metrics and monitoring system, a hotel or flight reservation system, a collaborative document editor, an ad-click aggregation pipeline, a recommendation system.
+- Lessons on topics outside the core interview curriculum: security, data warehousing and analytics, machine learning serving.
+- A lesson-level "quick review" page that collects every quiz, for revision before an interview.
 - Accounts and cloud-saved designs, if there is demand, with the cost and privacy work that implies.
 - Sharing a design by link.
 - A fan-out multiplier on connections, so a feed's write amplification can be modelled.
@@ -492,4 +627,5 @@ Things that were learned the hard way, recorded so they are not rediscovered.
 | **Hydration timing in tests** | Clicking right after navigation was lost before the page hydrated | End-to-end tests wait for `networkidle` |
 | **Contrast** | `text-zinc-500` and white on `sky-600` failed AA in dark mode | Standardised on `text-zinc-600 dark:text-zinc-400` and `bg-sky-700` |
 | **Hidden previous routes** | Cache Components keeps the previous route mounted but hidden, so DOM queries can find stale elements | Tests and checks look at visible elements only |
+| **Wide designs ran off-screen** | The canvas fitted the view only on first load, so a wide sample solution (such as video streaming) loaded with part of it off to the right | The store bumps a `layoutVersion` whenever a whole design is loaded (study, starter, sample solution, import, reset), and the canvas fits the view to it |
 | **Config protection hook** | Edits to `eslint.config.mjs` are blocked in this environment | The lint script targets source folders instead, which also keeps generated folders out of the lint scope |

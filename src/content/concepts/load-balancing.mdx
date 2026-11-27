@@ -1,0 +1,116 @@
+export const lesson = {
+  title: "Load balancing algorithms",
+  summary: "How a load balancer picks a server, and why the best choice depends on your requests and your servers.",
+  level: "intermediate",
+  order: 1,
+  minutes: 10,
+  prerequisites: ["concepts/scalability"],
+};
+
+# Load balancing algorithms
+
+## In plain words
+
+Think of the host at a busy restaurant. They could seat parties in turn, send each party to the section with the fewest tables in use, or put a big party at a big table. Different rules suit different nights. A load balancer is that host for network requests: it decides which server gets each one, and stops sending guests to a section that has closed.
+
+**Key terms**
+
+- **Health check:** a regular test that a server is alive and able to help.
+- **Layer 4 and layer 7:** balancing by connection details, or by understanding the request itself.
+- **Sticky session:** always sending the same client to the same server.
+- **Weight:** how large a share a bigger server should get.
+- **Connection draining:** letting a server finish its current requests before removing it.
+
+The scalability lesson introduced the load balancer. This one looks at the decision it makes for every request: **which server should handle this one?** Different rules suit different traffic.
+
+## Where it runs
+
+- A **layer 4** balancer looks only at connection details (addresses and ports). It is fast and simple.
+- A **layer 7** balancer understands the request (the URL, headers, cookies), so it can route by path, terminate TLS and make smarter choices, at somewhat higher cost.
+
+It also runs **health checks**: servers that fail them stop receiving traffic until they recover.
+
+## The algorithms
+
+| Algorithm | How it chooses | Good when |
+| --- | --- | --- |
+| **Round robin** | Takes turns | Requests are similar and servers are equal |
+| **Random** | Picks one at random | You want no shared state, and traffic is large |
+| **Least connections** | The server with the fewest requests in progress | Request cost varies a lot |
+| **Weighted** | Takes turns in proportion to weight | Servers differ in size |
+| **Hash of the client** | The same client always lands on the same server | You need stickiness, for caches or sessions |
+
+<BalancingDemo />
+
+Try the heavy requests with round robin. When every third request is expensive and there are three servers, the pattern lines up and one server gets all of them. Least connections notices that a server is still busy and steers the next request elsewhere.
+
+## Sticky sessions
+
+If a server keeps a user's state in its own memory, the user must keep returning to it. That works until the server restarts or fails, and it makes balancing uneven. The better design is **stateless servers** with state in a shared store, so any server can answer any request.
+
+## Beyond one load balancer
+
+A load balancer is itself a single point of failure, so there are usually at least two. Across regions, traffic is steered by **DNS** (returning different addresses by location) or **anycast** routing, which sends users to the nearest healthy site.
+
+## When to use it, and when not to
+
+Use a load balancer whenever more than one server handles the same kind of traffic, and for redundancy even with two. Pick the algorithm from the traffic: round robin or random when requests are alike, least connections when their cost varies, weighted when servers differ, and hashing when a client must return to the same place.
+
+Avoid sticky sessions unless you truly need them: they hide a state problem and make load uneven. Avoid a single load balancer: it becomes the weakest link.
+
+## How to use it, step by step
+
+1. **Start simple:** round robin, or least connections if request cost varies a lot.
+2. **Add health checks:** how often to test, and how many failures before a server is removed.
+3. **Choose the layer.** Use layer 7 if you need routing by path, TLS termination or header rules. Use layer 4 for raw speed.
+4. **Make servers stateless,** so any server can serve anyone.
+5. **Set weights** if the servers are different sizes.
+6. **Make the load balancer itself redundant,** with a pair, a managed service, or DNS or anycast in front.
+7. **Drain connections** before deploys, and watch per-server load.
+
+## Pros and cons by algorithm
+
+| Algorithm | Pros | Cons |
+| --- | --- | --- |
+| Round robin | Simple, no state | Blind to how busy a server is |
+| Random | No coordination | Lumpy over short periods |
+| Least connections | Adapts to slow or heavy requests | Needs live counts, and a new server can be flooded at once |
+| Weighted | Handles unequal servers | Weights must be maintained |
+| Hash of client | Keeps a client on one server, which helps caches | Follows the clients' skew, and remaps when servers change |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "Layer 4 or layer 7?" | Layer 4 is faster and simpler. Layer 7 can route by content, terminate TLS and apply rules, at higher cost |
+| "How do you avoid the load balancer being a single point of failure?" | A redundant pair, a managed service, DNS or anycast across several |
+| "Why are sticky sessions a problem?" | Uneven load, lost sessions on failure, and they mask state that belongs in a shared store |
+| "How do you handle one slow server?" | Least connections, latency-aware health checks, and removing outliers automatically |
+| "How do you route global traffic?" | Geographic DNS or anycast to the nearest healthy region |
+
+## Common mistakes
+
+- Using sticky sessions to avoid fixing server state.
+- A health check that only tests the process, not whether it can do real work.
+- A single load balancer with no backup.
+- Removing a server without draining it, which drops live requests.
+
+<Callout type="interview">
+  "I would put a pair of layer 7 load balancers in front of stateless app servers, using least connections because request cost varies. Health checks remove failed servers, and I would drain connections on deploys. I would avoid sticky sessions by keeping session state in a shared store."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="Request costs vary widely, and a few are very slow. Which algorithm usually spreads the work best?"
+  options={["Round robin", "Random", "Least connections", "Hash of the client"]}
+  answer={2}
+  explanation="Least connections reacts to how busy each server actually is, so it avoids piling slow requests onto one machine."
+/>
+
+<Quiz
+  question="One of your servers has twice the capacity of the others. Which approach accounts for that directly?"
+  options={["Hashing the client", "Weighted balancing", "Plain round robin", "Random with no weights"]}
+  answer={1}
+  explanation="Weights let a bigger server receive a proportionally larger share of requests."
+/>

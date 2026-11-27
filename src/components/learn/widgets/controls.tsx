@@ -95,6 +95,37 @@ export function Toggle({
   );
 }
 
+export function Stat({ label, value, tone }: { label: string; value: string; tone?: "good" | "bad" }) {
+  const color = tone === "bad" ? "text-red-700 dark:text-red-400" : tone === "good" ? "text-emerald-700 dark:text-emerald-400" : "";
+  return (
+    <div>
+      <dt className="text-xs text-zinc-600 dark:text-zinc-400">{label}</dt>
+      <dd className={`text-lg font-semibold tabular-nums ${color}`}>{value}</dd>
+    </div>
+  );
+}
+
+/** A live-updating row of results. */
+export function Stats({ children }: { children: ReactNode }) {
+  return (
+    <dl aria-live="polite" className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {children}
+    </dl>
+  );
+}
+
+export function Btn({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="rounded border border-zinc-300 px-3 py-1 text-sm hover:border-sky-500 focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-zinc-700"
+    >
+      {children}
+    </button>
+  );
+}
+
 const TONES = { good: "bg-emerald-500", warn: "bg-amber-500", bad: "bg-red-500", neutral: "bg-sky-500" } as const;
 
 /** A labelled bar. The text always carries the value, so colour is never the only signal. */
@@ -104,7 +135,7 @@ export function Meter({
   text,
   tone = "neutral",
 }: {
-  label: string;
+  label: ReactNode;
   fraction: number;
   text: string;
   tone?: keyof typeof TONES;

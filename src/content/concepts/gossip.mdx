@@ -1,0 +1,132 @@
+export const lesson = {
+  title: "Gossip and failure detection",
+  summary: "Spread information through a large cluster with no central coordinator, and notice when nodes fail.",
+  level: "advanced",
+  order: 5,
+  minutes: 10,
+  prerequisites: ["concepts/replication"],
+};
+
+# Gossip and failure detection
+
+## In plain words
+
+Think of how office news spreads. Nobody makes an announcement. Each person tells a couple of colleagues, who each tell a couple more, and soon everyone knows. Nobody is overloaded, and it still works if some people are away. Gossip protocols spread information through a cluster this way. The same trick can notice who has gone quiet: if nobody has heard from a machine for a while, it may have failed.
+
+**Key terms**
+
+- **Gossip:** nodes regularly share what they know with a few random peers.
+- **Fanout:** how many peers each node tells per round.
+- **Heartbeat:** a counter a node keeps increasing to show it is alive.
+- **Failure detector:** a rule that decides a node has failed.
+- **Anti-entropy:** comparing and repairing differences between replicas.
+- **Membership:** the list of nodes that are in the cluster.
+
+In a large cluster, every node needs to know which others are alive, and updates such as "node 7 joined" must reach everyone. Having one machine tell all the others is a bottleneck and a single point of failure. Having every node talk to every other grows with the square of the cluster size. **Gossip** is a better answer.
+
+## How gossip works
+
+Every so often, each node picks a few **random peers** and shares what it knows. Peers merge the new information and pass it on in their own rounds. Like a rumour, it spreads outward from the first node.
+
+Two properties make this attractive:
+
+- **It is fast.** The number of informed nodes roughly multiplies each round, so news reaches a cluster of n nodes in about **log n** rounds. A cluster ten times larger needs only a few more rounds.
+- **The load per node stays small and constant.** Each node sends a handful of messages per round, however large the cluster is.
+
+<GossipDemo />
+
+Compare the number of rounds when you grow the cluster from 10 to 500 nodes, and what a larger fanout (peers per round) buys.
+
+## Robustness
+
+Because each message goes to random peers, there is no special path to break. If some nodes are down or messages are lost, the information still gets through other routes. There is no coordinator to fail. The cost is that spreading is **probabilistic and redundant**: nodes receive the same news several times, and everyone agrees only **eventually**.
+
+## Failure detection
+
+Gossip is often used to detect crashes:
+
+1. Each node regularly increments a **heartbeat** counter and gossips it.
+2. If a node's heartbeat has not advanced for a while, others become **suspicious**.
+3. After a longer silence, it is declared **failed** and removed.
+
+Choosing the timeout is a trade-off. Too short, and a node that is merely slow (a long pause or a congested network) is declared dead, causing needless failovers. Too long, and real failures take a long time to notice. Many systems add a **suspicion** stage and let other nodes vouch for the suspect before it is removed.
+
+## Anti-entropy
+
+Gossip is also used to **repair** differences between replicas: nodes periodically compare their data (often with hash summaries) and exchange whatever is missing. This catches updates that were lost.
+
+## Where it is used
+
+Wide-column databases and service meshes use gossip for **cluster membership**, and some store metadata spread the same way. It suits large clusters where eventual agreement about membership is good enough. It is not a replacement for consensus, where you need everyone to agree on one value at one time.
+
+## When to use it, and when not to
+
+Use gossip in large, decentralised clusters that need to share membership, health and small pieces of metadata without a central coordinator: wide-column databases, service meshes and discovery tools.
+
+Do not use it when everyone must agree on a single value at a single moment: that needs consensus. In a small cluster, a central registry is simpler.
+
+## How to use it, step by step
+
+1. **Each node keeps a table** of known nodes, each with a heartbeat counter and a last-updated time.
+2. **At a regular interval,** each node picks a few random peers and exchanges its table.
+3. **Merge by keeping the newer entry** for each node.
+4. **Mark a node suspect** after a silence, and failed after a longer one, ideally after others confirm.
+5. **Tune the interval and fanout:** faster spread costs more bandwidth.
+6. **Add anti-entropy** to repair data differences between replicas.
+7. **Authenticate messages,** so a rogue node cannot spread false information.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| No central coordinator or single point of failure | Eventual, not immediate, agreement |
+| Constant, small load per node as the cluster grows | Redundant messages |
+| Robust to node and message loss | Failure detection can be wrong |
+| Spreads news in about log n rounds | Hard to reason about exactly what a node knows |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "How do you choose the interval and fanout?" | Faster and wider gossip spreads news sooner but uses more bandwidth. Pick for your failure-detection target |
+| "How do you detect failure without false alarms?" | A timeout with a suspicion stage, and confirmation from other nodes, because a slow node looks dead |
+| "Gossip or a central registry?" | A registry is simple and consistent but a bottleneck. Gossip scales and has no single point of failure, but is eventual |
+| "How consistent is gossip?" | Eventually, not at a single instant. Use consensus for decisions that must be exact |
+| "How does it behave at 10,000 nodes?" | Per-node load stays about constant, and rounds grow slowly |
+
+## Common mistakes
+
+- Using gossip for decisions that need strong agreement.
+- A failure timeout so short that slow nodes are removed.
+- Ignoring partitions, where each half believes the other has died.
+- Unauthenticated gossip that anyone can poison.
+
+<Callout type="interview">
+  "For membership across hundreds of nodes I would use gossip: each node tells three random peers every second, so news reaches everyone in a handful of rounds with constant load per node. Failure detection has a suspicion stage so a slow node is not removed by mistake. Decisions that need exact agreement go through a consensus service."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="A gossip cluster grows from 100 nodes to 1,000 nodes. How does the time for news to reach everyone change?"
+  options={[
+    "It grows only slightly, roughly with the logarithm of the size.",
+    "It grows ten times.",
+    "It grows a hundred times.",
+    "It stays exactly the same.",
+  ]}
+  answer={0}
+  explanation="The informed set multiplies each round, so rounds grow with log n. Ten times as many nodes adds only a few more rounds."
+/>
+
+<Quiz
+  question="Why do failure detectors usually wait and gather suspicion before declaring a node dead?"
+  options={[
+    "To save memory.",
+    "Because crashed nodes always recover.",
+    "Because gossip cannot carry bad news.",
+    "A slow or briefly unreachable node looks the same as a dead one, and a false alarm causes needless failover.",
+  ]}
+  answer={3}
+  explanation="You cannot tell a crash from a long delay. A short timeout risks wrongly removing healthy nodes."
+/>

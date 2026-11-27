@@ -10,10 +10,21 @@ export const TRACK_TITLES: Readonly<Record<Track, string>> = {
 
 export const isTrack = (value: string): value is Track => (TRACKS as readonly string[]).includes(value);
 
+export const LEVELS = ["beginner", "intermediate", "advanced"] as const;
+export type Level = (typeof LEVELS)[number];
+
+export const LEVEL_TITLES: Readonly<Record<Level, string>> = {
+  beginner: "Beginner",
+  intermediate: "Intermediate",
+  advanced: "Advanced",
+};
+
 /** The shape every lesson file exports as `lesson`. Checked when the catalog is built. */
 const lessonMetaSchema = z.object({
   title: z.string().min(1).max(120),
   summary: z.string().min(1).max(300),
+  level: z.enum(LEVELS),
+  /** Position within the lesson's track and level. */
   order: z.number().int().min(1),
   minutes: z.number().int().min(1).max(240),
   /** Lesson ids such as "concepts/caching". May point across tracks. */
@@ -44,11 +55,26 @@ export function makeSummary(track: Track, slug: string, raw: unknown): LessonSum
 }
 
 const trackIndex = (track: Track) => TRACKS.indexOf(track);
+const levelIndex = (level: Level) => LEVELS.indexOf(level);
 
+/** Reading order: by track, then level (beginner first), then order within the level. */
 export function sortLessons(lessons: readonly LessonSummary[]): LessonSummary[] {
   return [...lessons].sort(
-    (a, b) => trackIndex(a.track) - trackIndex(b.track) || a.order - b.order || a.slug.localeCompare(b.slug),
+    (a, b) =>
+      trackIndex(a.track) - trackIndex(b.track) ||
+      levelIndex(a.level) - levelIndex(b.level) ||
+      a.order - b.order ||
+      a.slug.localeCompare(b.slug),
   );
+}
+
+/** Lessons of one already-sorted list, split by level. Levels with no lessons are empty arrays. */
+export function groupByLevel(lessons: readonly LessonSummary[]): Record<Level, LessonSummary[]> {
+  return {
+    beginner: lessons.filter((l) => l.level === "beginner"),
+    intermediate: lessons.filter((l) => l.level === "intermediate"),
+    advanced: lessons.filter((l) => l.level === "advanced"),
+  };
 }
 
 export function lessonsByTrack(lessons: readonly LessonSummary[]): Record<Track, LessonSummary[]> {
@@ -97,8 +123,8 @@ export function validateCatalog(lessons: readonly LessonSummary[]): string[] {
   for (const l of lessons) {
     if (ids.has(l.id)) problems.push(`Duplicate id ${l.id}`);
     ids.add(l.id);
-    const key = `${l.track}:${l.order}`;
-    if (orders.has(key)) problems.push(`${l.id} has the same order (${l.order}) as another ${l.track} lesson`);
+    const key = `${l.track}:${l.level}:${l.order}`;
+    if (orders.has(key)) problems.push(`${l.id} has the same order (${l.order}) as another ${l.level} ${l.track} lesson`);
     orders.add(key);
   }
   for (const l of lessons) {

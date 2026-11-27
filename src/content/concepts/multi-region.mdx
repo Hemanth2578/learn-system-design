@@ -1,0 +1,134 @@
+export const lesson = {
+  title: "Multi-region design",
+  summary: "Serve users worldwide and survive the loss of a whole region, and what that costs in latency and consistency.",
+  level: "advanced",
+  order: 7,
+  minutes: 12,
+  prerequisites: ["concepts/replication", "concepts/consistency"],
+};
+
+# Multi-region design
+
+## In plain words
+
+A restaurant chain has kitchens in several cities. Customers are served by the nearest one, so food arrives quickly. If a flood closes one city, the others take over its customers. But the recipes and the customer records have to be kept in sync across oceans, and messages between continents take a noticeable fraction of a second no matter how fast your computers are. Running in several regions buys speed and safety, and costs complexity and consistency.
+
+**Key terms**
+
+- **Region and availability zone:** a geographic area, and an isolated data centre inside it.
+- **RPO (recovery point objective):** how much recent data you can afford to lose.
+- **RTO (recovery time objective):** how long you can afford to be down.
+- **Active-passive:** one region serves, another waits as a standby.
+- **Active-active:** several regions serve at once.
+- **Data residency:** rules about where data may be stored.
+
+One data centre is a single point of failure, however well built. Running in several **regions** (separate geographic areas) buys three things:
+
+- **Lower latency** for users, who are served from a nearby region.
+- **Disaster recovery.** A fire, flood or major outage in one region does not stop the service.
+- **Data residency.** Some laws require data about certain users to stay in a country or area.
+
+The price is a hard physical limit: a round trip between regions takes tens to hundreds of milliseconds. Every design choice below is about when you are willing to pay that, and when you are not.
+
+## Where writes go
+
+| Topology | Writes | Reads | Trade-off |
+| --- | --- | --- | --- |
+| **One leader region** | All go to the leader | From the leader (fresh) or a local replica (maybe stale) | Simple and consistent, but distant users pay the round trip to write |
+| **Majority quorum** | Wait for a majority of regions | Consistent | No fixed leader, but every write waits for the nearest other region |
+| **Active-active** | Accepted in the nearest region and copied asynchronously | Local | Fast everywhere, but two regions can accept conflicting changes that must be merged |
+
+<RegionDemo />
+
+Change the user's region and the write path. A user in Asia writing to a leader in US East pays most of the round trip on every write. Active-active removes that wait, but it brings back the conflict problems from the conflict resolution lesson.
+
+## Disaster recovery targets
+
+Two numbers define recovery:
+
+- **RPO (recovery point objective):** how much recent data you can afford to lose. With asynchronous replication, the writes not yet copied when the region fails are lost, so RPO equals the replication lag. Synchronous replication gives an RPO of zero, at the cost of write latency.
+- **RTO (recovery time objective):** how long you can be down. It is the time to **detect** the failure plus the time to **promote** another region and redirect traffic.
+
+Tighter targets cost more: standby capacity that sits idle, automation that has to be tested, and more complex data replication.
+
+## Practical considerations
+
+- **Routing users.** Direct users to a region with geographic DNS or anycast, and be ready to shift them when a region is unhealthy.
+- **Keep dependencies regional.** A service that is multi-region but calls a single-region dependency is not resilient.
+- **Practise failover.** An untested failover plan usually fails when needed. Run game days.
+- **Cost.** Cross-region data transfer is often charged, and idle standby capacity is paid for.
+- **Avoid needing cross-region consistency.** Where possible, give each user a **home region** for their data, so most operations stay local.
+
+## When to use it, and when not to
+
+Go multi-region when you have users spread across the world and latency matters, when you must survive the loss of a whole region, or when law requires data to stay in a particular country.
+
+Many products do not need it. A single region spread over several availability zones survives most failures at much lower cost and complexity. Multi-region adds replication lag, conflict handling, operations work and money.
+
+## How to use it, step by step
+
+1. **Set targets:** the RPO, the RTO and the latency you need.
+2. **Start with multiple zones in one region,** and check whether that is enough.
+3. **Choose a topology:** active-passive for simplicity, active-active for local writes and fast failover.
+4. **Route users** with geographic DNS or anycast, and be able to shift them away from a sick region.
+5. **Choose the replication mode:** synchronous for zero loss at the cost of write latency, asynchronous for speed with some loss.
+6. **Give each user a home region** where possible, so most operations stay local.
+7. **Keep dependencies regional,** so a shared single-region service is not a hidden weak spot.
+8. **Automate failover and practise it** with game days, and watch the cost.
+
+## Pros and cons
+
+| | Pros | Cons |
+| --- | --- | --- |
+| Multi-region overall | Lower latency, survives regional disasters, meets residency rules | Cost, complexity, replication lag, harder consistency |
+| Active-passive | Simple, no conflicts | Idle standby, failover takes time, possible data loss |
+| Active-active | Fast local writes, instant failover | Conflicting writes to resolve |
+| Synchronous replication | No data loss | Slower writes, depends on the remote region |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "Active-active or active-passive?" | Active-active for latency and fast failover, if you can resolve conflicts. Active-passive when simplicity and consistency matter more |
+| "Synchronous or asynchronous replication?" | Zero data loss but higher write latency, versus fast writes with some lost on failover. Tie it to the RPO |
+| "How do you handle conflicting writes?" | Avoid them with home regions, otherwise merge rules or CRDTs |
+| "How do you test failover?" | Regular drills, automated cutover, and game days that actually turn off a region |
+| "What does it cost?" | Duplicate capacity, cross-region data transfer, and operations effort |
+
+## Common mistakes
+
+- A failover plan that has never been tested.
+- A shared global dependency in one region that defeats the redundancy.
+- Replicating everything everywhere, including data that does not need it.
+- Ignoring data residency rules.
+- Going multi-region when multi-zone would do.
+
+<Callout type="interview">
+  "I would start with three zones in one region. For a global audience I would add a second and third region with each user assigned a home region, using geographic routing. Writes are acknowledged locally and replicated asynchronously, so the recovery point is the replication lag, which I would state. I would rehearse failover regularly."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="You make cross-region replication synchronous. What is the main effect?"
+  options={[
+    "Writes get faster.",
+    "Writes wait for the remote region, so they are slower, but no acknowledged write is lost if a region fails.",
+    "Reads get slower but writes are unchanged.",
+    "It has no effect on recovery.",
+  ]}
+  answer={1}
+  explanation="Waiting for the other region adds its round trip to every write, and in return the recovery point objective drops to zero."
+/>
+
+<Quiz
+  question="What must an active-active, multi-region design provide?"
+  options={[
+    "A single leader.",
+    "Stronger clocks.",
+    "A faster network.",
+    "A way to detect and resolve conflicting updates made in different regions.",
+  ]}
+  answer={3}
+  explanation="Two regions can change the same data at the same time without seeing each other, so the design needs a merge or conflict rule."
+/>

@@ -14,7 +14,15 @@ import { useDesignStore, type CompNode } from "./store";
 const nodeTypes: NodeTypes = { component: ComponentNode };
 
 function Canvas() {
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, fitView } = useReactFlow();
+  const layoutVersion = useDesignStore((s) => s.layoutVersion);
+
+  // When a whole design is loaded, bring all of it into view. Wide designs would otherwise run off-screen.
+  useEffect(() => {
+    if (layoutVersion === 0) return;
+    const frame = window.requestAnimationFrame(() => fitView({ maxZoom: 1, minZoom: 0.55, padding: 0.15, duration: 200 }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [layoutVersion, fitView]);
   const nodes = useDesignStore((s) => s.nodes);
   const edges = useDesignStore((s) => s.edges);
   const running = useDesignStore((s) => s.running);

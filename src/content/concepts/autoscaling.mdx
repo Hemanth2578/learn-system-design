@@ -1,0 +1,140 @@
+export const lesson = {
+  title: "Autoscaling, backpressure and load shedding",
+  summary: "Add capacity when traffic rises, and protect the system when capacity cannot keep up.",
+  level: "advanced",
+  order: 9,
+  minutes: 11,
+  prerequisites: ["concepts/resilience"],
+};
+
+# Autoscaling, backpressure and load shedding
+
+## In plain words
+
+A supermarket opens more checkout lanes when the line grows. It takes a few minutes for staff to arrive, so the lanes are always a little late. If a huge crowd suddenly arrives, the manager also closes the doors to new customers for a while, so that the people inside get served instead of everyone waiting in a jam. Autoscaling adds capacity as demand rises. **Load shedding** and **backpressure** protect the system for the moments when capacity cannot keep up.
+
+**Key terms**
+
+- **Autoscaling:** adding or removing servers automatically.
+- **Target utilisation:** how busy the autoscaler tries to keep servers.
+- **Cool-down:** a pause between scaling actions, to avoid flapping.
+- **Load shedding:** deliberately rejecting some requests to protect the rest.
+- **Backpressure:** telling producers to slow down when a consumer is overwhelmed.
+- **Graceful degradation:** serving a reduced version when stressed.
+
+Traffic is rarely flat. A launch, a news event or a sale can multiply it within minutes. Two tools handle this: **autoscaling** adds capacity, and **load shedding** protects what you have when capacity runs out first.
+
+## Autoscaling
+
+An **autoscaler** watches a metric, such as CPU use or the depth of a queue, and adds or removes servers to keep it near a target.
+
+- **Reactive scaling** responds to the current load. Simple, but it always lags: the metric must rise, the autoscaler must notice, and a new server must start and warm up before it helps.
+- **Scheduled scaling** adds capacity ahead of known peaks, such as the start of the working day.
+- **Predictive scaling** forecasts from history.
+
+Design points:
+
+- **Start-up time** is the enemy. A server that takes minutes to be ready cannot help a spike that lasts for minutes. Fast-starting, lightweight instances help.
+- **Target a utilisation well below 100%**, such as 50 to 70%, to leave headroom while new capacity arrives.
+- **Scale out quickly, in slowly.** Removing capacity too eagerly causes **flapping**, where servers are repeatedly added and removed.
+- **Set a minimum** so there is always baseline capacity, and a **maximum** to cap cost and protect downstream systems.
+- Stateless services scale easily. Databases are harder, which is why they are scaled up or partitioned ahead of time.
+
+## What happens when capacity runs out
+
+Even with autoscaling, there is a gap before new servers are ready. An overloaded server that tries to serve everyone often serves **no one**: requests queue, time out, get retried, and add more load. Throughput collapses exactly when you need it most.
+
+<AutoscaleDemo />
+
+Make the spike bigger and the start-up time longer. Then compare shedding on and off during the gap.
+
+## Load shedding
+
+**Load shedding** means deliberately rejecting some requests early, so the rest are served well. It is a better failure than everyone suffering.
+
+- Reject at the edge, cheaply, before the request consumes resources. Return a clear error such as 503 so clients can back off.
+- **Prioritise:** keep critical traffic (checkout, health checks) and drop optional work (recommendations, analytics).
+- Use **admission control** based on queue length or latency, so you shed as soon as the system is stressed.
+
+## Backpressure
+
+**Backpressure** pushes the signal upstream: when a consumer is overwhelmed, it tells the producer to slow down, instead of buffering without limit. Bounded queues, blocking writes and explicit rate signals all do this. Without it, an unbounded queue just converts overload into growing memory use and ever-longer delays.
+
+## Graceful degradation
+
+Plan what the service does when stressed: turn off expensive features, serve cached or approximate results, reduce quality. A reduced service beats an unavailable one.
+
+## When to use it, and when not to
+
+Use autoscaling for stateless services with variable traffic, to save money at quiet times and cope with peaks. Use load shedding and backpressure everywhere, because no capacity is infinite and spikes can outrun scaling.
+
+Do not rely on autoscaling alone for sudden spikes: new servers take time to start. Do not expect it to scale a database easily, because data stores are much harder to resize. Do not use it for a tiny, steady load where it adds only complexity.
+
+## How to use it, step by step
+
+1. **Choose the scaling metric** that reflects real load: CPU for compute-bound work, concurrency or requests per server for network-bound work, queue depth for workers.
+2. **Set a target utilisation** around 50 to 70%, to leave headroom while new capacity starts.
+3. **Set a minimum and a maximum,** to keep a baseline and to cap cost and downstream load.
+4. **Scale out quickly and in slowly,** with a cool-down, to avoid flapping.
+5. **Scale ahead of known peaks** with a schedule, and pre-warm if start-up is slow.
+6. **Add load shedding:** reject excess requests early and cheaply, and keep critical traffic.
+7. **Use bounded queues** so backpressure reaches producers.
+8. **Plan graceful degradation,** and load test it.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Matches cost to demand | Start-up delay means it always lags a spike |
+| Handles ordinary variation without people | Needs tuning, and can flap |
+| Shedding keeps admitted requests fast | Some users are turned away |
+| Backpressure stops unbounded queues | Producers must handle being slowed |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "What if traffic spikes faster than you can scale?" | Headroom, pre-warming, load shedding and queues to absorb the gap |
+| "Which metric do you scale on?" | The one that tracks real saturation, such as concurrency or queue depth, not blindly CPU |
+| "Reactive or predictive scaling?" | Reactive lags. Scheduled or predictive scaling helps with known patterns. Combine them |
+| "How do you avoid flapping?" | Cool-downs, scale in slowly, and hysteresis between the scale-out and scale-in thresholds |
+| "Which requests do you shed?" | Low-priority, expensive or optional ones, and keep health checks and critical paths |
+| "Does scaling the app tier help?" | Only until the next limit, often the database. Check the downstream capacity first |
+
+## Common mistakes
+
+- Scaling on CPU for I/O-bound services.
+- No maximum, so a bug or attack creates a huge bill.
+- Scaling in too aggressively.
+- Scaling the app tier and overwhelming the database behind it.
+- No load shedding, so an overloaded service serves nobody well.
+
+<Callout type="interview">
+  "I would autoscale the stateless tier on requests per instance, targeting about 60 percent, with a minimum for baseline capacity and a maximum to protect the database. For spikes faster than start-up I would keep headroom and add load shedding by priority, with bounded queues so backpressure reaches the producers."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="Traffic spikes faster than new servers can start. What best protects the service during the gap?"
+  options={[
+    "Waiting for the autoscaler.",
+    "Shedding some load early and keeping headroom, so admitted requests are served well.",
+    "Letting every request queue.",
+    "Retrying all failed requests immediately.",
+  ]}
+  answer={1}
+  explanation="While capacity is short, trying to serve everyone slows everyone down. Rejecting some requests cheaply keeps the rest fast, and retries would only add load."
+/>
+
+<Quiz
+  question="Why keep a minimum number of servers even when traffic is low?"
+  options={[
+    "To have baseline capacity ready when a sudden spike arrives, before new servers can start.",
+    "Servers cannot be turned off.",
+    "It lowers cost.",
+    "Autoscalers need at least ten servers.",
+  ]}
+  answer={0}
+  explanation="New servers take time to start. A minimum keeps enough capacity running to absorb the first moments of a spike."
+/>

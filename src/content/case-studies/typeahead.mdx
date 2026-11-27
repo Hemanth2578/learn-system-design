@@ -1,0 +1,95 @@
+export const lesson = {
+  title: "Design typeahead suggestions",
+  summary: "Show the best completions as someone types, fast enough to feel instant, for a very repetitive stream of requests.",
+  level: "intermediate",
+  order: 3,
+  minutes: 10,
+  prerequisites: ["concepts/search", "concepts/caching", "concepts/queues"],
+};
+
+# Design typeahead suggestions
+
+When you type "how to" into a search box, a list of completions appears before you finish. It must feel instant, so the budget is on the order of 100 milliseconds including the network. The twist is the traffic: tiny requests, enormous in number, and extremely repetitive.
+
+## Requirements
+
+**Functional**
+
+- Given a prefix, return the top 5 suggested queries.
+- Suggestions are ranked by how often people search for them.
+- Popularity changes, so suggestions should refresh within hours, faster for trending topics.
+
+**Non-functional**
+
+- **Very low latency.** Slow suggestions are worse than none.
+- **High availability.** Suggestions are a convenience, so the search box should still work if they fail.
+- **Read-dominated.** Almost every request is a lookup.
+
+## Back-of-envelope estimate
+
+Assume 200 million searches a day, and that the search box sends about 5 suggestion requests per search as the user types (after waiting for a short pause between keystrokes).
+
+| Quantity | Calculation | Result |
+| --- | --- | --- |
+| Requests per day | 200,000,000 x 5 | 1 billion |
+| Average rate | 1,000,000,000 / 86,400 | about 11,600 per second |
+| Peak rate | roughly 3.5 times the average | about 40,000 per second |
+| Reads | nearly all of them | about 99% |
+| Writes | query logs, counted offline | about 1% |
+
+## Shaping the design
+
+1. **Precompute the answers.** Do not search a huge list of queries on every keystroke. Build a table that maps each **prefix** to its top 5 suggestions offline, so serving a request is a single lookup. This is different from the [inverted index](/learn/concepts/search) used for full-text search: here the key is a prefix, not a word.
+2. **Answer at the edge.** The suggestions for a popular prefix, such as "a" or "how", are identical for everyone, so a CDN can serve them without reaching your servers. A modest hit ratio at the edge removes a large share of the load.
+3. **Cache what remains.** Behind the servers, a [cache](/learn/concepts/caching) keeps hot prefixes in memory, so only rare prefixes reach the data store.
+4. **Partition the prefix data.** Store it as key-value pairs and split it, for example by the first characters of the prefix, so no node holds everything.
+5. **Update offline through a queue.** Each real search is logged, sent through a [queue](/learn/concepts/queues), and aggregated by workers that periodically rebuild the top suggestions. This never touches the latency of a suggestion request.
+
+### What the client does
+
+The client matters as much as the server:
+
+- **Debounce:** wait a moment after the last keystroke before asking.
+- **Start at two or three characters,** because short prefixes are the least useful.
+- **Cache locally** the suggestions already fetched in this session.
+- **Cancel stale requests** when the user keeps typing.
+
+These alone can cut the request rate by a large factor.
+
+## What the checker looks at
+
+It sends 40,000 requests per second at 99% reads, and expects a slowest-1% latency within 250 milliseconds, with no component above 80% load. It checks for an edge layer, a cache in front of the data store, a queue with a consumer that keeps up for the offline updates, partitioned prefix data, no single point of failure, and that losing an app server is survivable.
+
+<StudyLink id="typeahead">Design it on the canvas</StudyLink>
+
+## Trade-offs to think about afterwards
+
+- How fresh must trending queries be? Rebuilding every hour is cheap. Rebuilding every minute is not.
+- How do you personalise suggestions without destroying the edge cache hit ratio?
+- How do you keep offensive or illegal suggestions out of the table?
+
+## Check your understanding
+
+<Quiz
+  question="Why build a table of prefixes to top suggestions ahead of time instead of computing it per request?"
+  options={[
+    "Serving becomes a single fast lookup, instead of ranking many queries on every keystroke.",
+    "Prefixes cannot be searched at request time.",
+    "It removes the need for a cache.",
+    "It makes suggestions less accurate.",
+  ]}
+  answer={0}
+  explanation="Ranking at request time would cost far too much at tens of thousands of requests per second. A precomputed table turns it into one lookup that can be cached and served from the edge."
+/>
+
+<Quiz
+  question="What does debouncing on the client do?"
+  options={[
+    "It encrypts the request.",
+    "It sends a request only after the user pauses typing, so far fewer requests are made.",
+    "It sorts the suggestions.",
+    "It makes the server respond faster.",
+  ]}
+  answer={1}
+  explanation="Without it, every keystroke makes a request, and most of them are for prefixes the user has already moved past."
+/>

@@ -1,12 +1,25 @@
 export const lesson = {
   title: "Message queues and streams",
   summary: "Decouple producers from consumers, absorb bursts, and reason about backlog and delivery guarantees.",
+  level: "intermediate",
   order: 6,
-  minutes: 6,
+  minutes: 10,
   prerequisites: ["concepts/scalability"],
 };
 
 # Message queues and streams
+
+## In plain words
+
+Imagine a post office counter with a tray of letters. A sender drops a letter in the tray and leaves right away. Workers take letters from the tray and deal with them at their own speed. If a flood of letters arrives, the tray fills up, but nothing is lost, and the senders are not kept waiting. A message queue does this for software: it lets one part hand work to another, without either having to wait for the other.
+
+**Key terms**
+
+- **Producer and consumer:** the sender of messages, and the worker that processes them.
+- **Backlog:** messages waiting to be processed.
+- **Acknowledgement (ack):** the consumer saying "done", so the message can be removed.
+- **Dead-letter queue:** a place for messages that keep failing.
+- **Idempotent:** safe to process more than once.
 
 A **message queue** sits between the code that produces work and the code that does it. The producer drops a message in and moves on, and consumers pull messages at their own pace. This gives you three things.
 
@@ -49,6 +62,53 @@ Because duplicates are normal, design handlers to be idempotent, for example by 
 
 <Callout type="tip">
   In the [playground](/playground), connect a client to a message queue, then to an app server. Send 3,000 writes per second. The user-facing latency stays low, and the results report a growing queue backlog because the consumer falls behind. Add replicas to the consumer to drain it.
+</Callout>
+
+## When to use it, and when not to
+
+Use a queue to move slow or unreliable work off the request path (sending email, resizing images, calling a third party), to smooth out spikes, to decouple services so one can fail without the other noticing, and to retry safely.
+
+Do not use one when the user needs the answer immediately and the work is fast: a direct call is simpler. Be careful when you need strict ordering across everything, which queues make hard.
+
+## How to use it, step by step
+
+1. **Pick the work** that is slow, bursty or can be done later.
+2. **Define a small message** with a unique id and just enough data.
+3. **Choose a queue or a log.** A queue removes messages once handled. A log keeps them for replay.
+4. **Size the consumers** from the backlog and the arrival rate.
+5. **Acknowledge only after success,** and retry failures with backoff.
+6. **Add a dead-letter queue** for messages that keep failing.
+7. **Make handlers idempotent,** because duplicates will happen.
+8. **Monitor backlog size and the age of the oldest message,** and bound the queue so overload becomes backpressure.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Absorbs bursts, protecting downstream services | The user does not get an immediate result |
+| Decouples services, so they fail and deploy separately | Another system to run and monitor |
+| Makes retries and rate control straightforward | Duplicates, and harder ordering and debugging |
+| Lets you scale consumers independently | A growing backlog can silently become a long delay |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "At-least-once or exactly-once?" | At-least-once plus idempotent handlers gives the effect of exactly-once. True exactly-once is costly and limited |
+| "What if the queue fills up?" | Backpressure: slow or reject producers, shed load, and alert on backlog age |
+| "How do you keep order?" | Order only within a partition or per key, so send related messages to the same one |
+| "How do you size workers?" | Arrival rate divided by per-worker rate, with headroom, and watch the backlog |
+| "A message always fails." | Retry limit, then a dead-letter queue for a human to inspect |
+
+## Common mistakes
+
+- An unbounded queue that grows silently.
+- Consumers that are not idempotent.
+- No dead-letter queue, so one bad message blocks the line.
+- Telling the user "done" when the work is only queued.
+
+<Callout type="interview">
+  "I would accept the upload, put a job on a queue and return at once. A pool of workers does the processing with at-least-once delivery, so the handlers are idempotent. I would alert on the age of the oldest message, and move poison messages to a dead-letter queue."
 </Callout>
 
 ## Check your understanding

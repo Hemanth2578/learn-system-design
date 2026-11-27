@@ -1,0 +1,120 @@
+export const lesson = {
+  title: "Rate limiting",
+  summary: "Protect a service from overload and abuse by limiting how fast each caller can go.",
+  level: "intermediate",
+  order: 5,
+  minutes: 11,
+  prerequisites: ["concepts/apis"],
+};
+
+# Rate limiting
+
+## In plain words
+
+A nightclub bouncer only lets in so many people per minute, so the dance floor does not get dangerous. A token bucket is like a jar that gets a ticket every few seconds: you can save tickets up and use several at once, but over time you cannot go faster than the refill rate. A rate limiter protects a service from being overwhelmed, by accident or on purpose, and makes sure one noisy caller cannot spoil it for everyone else.
+
+**Key terms**
+
+- **Rate limit:** the maximum number of requests allowed in a time period.
+- **Burst:** a short spike above the average rate.
+- **Token bucket:** a refilling allowance that permits bursts.
+- **429 Too Many Requests:** the status code for "slow down".
+- **Retry-After:** a header telling the caller when to try again.
+
+A **rate limiter** caps how many requests a caller can make in a period. It protects your service from a runaway client, a buggy retry loop or abuse, keeps one noisy user from starving the others, and can enforce paid usage tiers.
+
+## Where and by what
+
+- **Where:** at the edge, in an API gateway, or inside a service for expensive operations.
+- **By what:** per user, per API key, per IP address, or per endpoint. Often several at once.
+- **What to say:** reject with HTTP status **429 Too Many Requests**, and include a `Retry-After` header so well-behaved clients know when to come back.
+
+## The algorithms
+
+| Algorithm | How it works | Strength | Weakness |
+| --- | --- | --- | --- |
+| **Fixed window** | Count requests per clock window, such as per minute | Tiny memory, simple | A burst split across a window boundary can pass double the limit |
+| **Sliding window** | Count requests in the last N seconds | Accurate | Stores recent timestamps |
+| **Token bucket** | A bucket refills with tokens at a steady rate, and each request takes one | Allows short bursts, then the steady rate | Two parameters to tune |
+| **Leaky bucket** | Requests queue and leave at a fixed rate | Smooth output | Queued requests wait |
+
+<RateLimiterDemo />
+
+Run the fixed window with the boundary burst. Every request is allowed, yet the service saw a double burst. Then switch to a sliding window.
+
+## Doing it across many servers
+
+One server can keep counters in memory. A fleet cannot, because a caller's requests land on different servers. Common approaches:
+
+- **A shared fast store** such as an in-memory database holds the counters. Use atomic operations so two servers do not race on the same counter.
+- **Local counters with periodic syncing.** Cheaper, but the limit is approximate, which is often good enough.
+- **Hash callers to servers**, so one server owns each caller's counter.
+
+Decide what happens if the limiter itself is down. Failing open (allow everything) protects availability. Failing closed protects the backend. The right choice depends on which risk is worse.
+
+## When to use it, and when not to
+
+Use it on public APIs, login and password attempts, expensive endpoints, free tiers and anything where one caller could harm the others or run up your costs.
+
+Do not treat it as your only defence against a large attack: that needs protection further upstream. Do not rate limit trusted internal calls without a reason, because it adds latency and a new way to fail.
+
+## How to use it, step by step
+
+1. **Decide what to limit by:** user, API key, IP address, endpoint, or a mix.
+2. **Choose an algorithm.** A token bucket is a good default because it allows short bursts.
+3. **Set the limits** from your capacity and your pricing tiers, and start generous.
+4. **Keep counters in a fast shared store,** using atomic operations so two servers cannot race.
+5. **Respond clearly:** status 429, a `Retry-After` header, and headers showing the remaining allowance.
+6. **Decide fail-open or fail-closed** for when the limiter is down.
+7. **Monitor and tune,** and teach clients to back off.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Protects capacity and keeps service fair | Adds a check, and so latency, to every request |
+| Controls cost and abuse | Limits that are too tight reject good users |
+| Makes tiered pricing possible | A shared counter store is another thing to run |
+| Simple to explain to callers | Distributed counters are only approximately accurate |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "Where does the limiter sit?" | At the gateway for broad limits, inside services for expensive operations. Say why |
+| "How do you keep it accurate across many servers?" | Atomic counters in a shared store, or local counters synced periodically, trading accuracy for speed |
+| "Why not limit by IP?" | Many users share one IP behind a network address translator. Prefer an authenticated identity |
+| "What about the fixed window boundary problem?" | A burst across the boundary can double the limit. Use a sliding window or token bucket |
+| "What if the limiter fails?" | Usually fail open, with local fallback limits |
+
+## Common mistakes
+
+- Limiting by IP only.
+- A read-then-write on a counter that is not atomic, which lets bursts through.
+- No `Retry-After`, so clients hammer harder.
+- One limit for every endpoint, regardless of cost.
+
+<Callout type="interview">
+  "I would use a token bucket per API key in a sharded in-memory store with atomic updates, checked in the gateway. I would return 429 with Retry-After. If the store is unavailable I would fail open with a small local limit, because an outage of the limiter should not become an outage of the API."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="What weakness does a fixed-window rate limiter have?"
+  options={[
+    "It cannot count requests.",
+    "It uses a lot of memory.",
+    "A burst across a window boundary can let through nearly double the limit.",
+    "It rejects every request when the window is empty.",
+  ]}
+  answer={2}
+  explanation="Counts reset at the boundary, so a caller can use the full limit just before it and the full limit again just after."
+/>
+
+<Quiz
+  question="Which algorithm allows a short burst of requests and then settles to a steady rate?"
+  options={["Fixed window", "Token bucket", "Round robin", "Sliding log of every request"]}
+  answer={1}
+  explanation="A token bucket lets a caller spend saved-up tokens in a burst, then limits them to the refill rate."
+/>

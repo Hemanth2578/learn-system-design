@@ -1,11 +1,24 @@
 export const lesson = {
   title: "Scalability and load balancing",
   summary: "How to keep a service fast as traffic grows: scale out, balance the load, and size for headroom.",
-  order: 1,
-  minutes: 6,
+  level: "beginner",
+  order: 2,
+  minutes: 10,
 };
 
 # Scalability and load balancing
+
+## In plain words
+
+A coffee shop with one barista works until the queue gets long. You can hire a faster barista (scale **up**), or hire more baristas (scale **out**). A faster barista has a limit. More baristas can keep growing, but now someone must decide which queue each customer joins. That someone is the **load balancer**. A system is scalable if serving twice the customers takes roughly twice the staff, rather than a total redesign.
+
+**Key terms**
+
+- **Vertical scaling:** a bigger machine.
+- **Horizontal scaling:** more machines.
+- **Load balancer:** spreads requests across machines.
+- **Stateless:** a server that keeps nothing between requests, so any server can answer any request.
+- **Headroom:** spare capacity kept for spikes and failures.
 
 A system is **scalable** when you can handle more load by adding resources, without redesigning it. Two questions matter: how much can one machine handle, and what happens when one is not enough?
 
@@ -43,6 +56,48 @@ servers = peak / (capacity per server x target utilisation)
 </Callout>
 
 Removing one bottleneck usually reveals the next one. Scaling is a loop: measure, find the most loaded component, fix it, repeat.
+
+## When to use it, and when not to
+
+Scale out when one machine's limit is in sight, when you need redundancy, or when traffic is spiky. Scale up first when the system is small: it is the cheapest, simplest fix and needs no code change.
+
+Do not scale out too early. Many servers add cost and complexity: deployment, monitoring, debugging across machines. A single well-sized server with a standby serves many real businesses.
+
+## How to use it, step by step
+
+1. **Measure** the current load and what limits you: CPU, memory, disk, network or the database.
+2. **Make the app tier stateless:** move sessions and files out to shared stores.
+3. **Put a load balancer** in front of two or more servers.
+4. **Size for the peak with headroom:** servers = peak / (capacity per server x target utilisation).
+5. **Add health checks and automatic replacement,** so failed servers are removed.
+6. **Find the next bottleneck** (often the database) and repeat.
+
+## Pros and cons
+
+| | Scale up (vertical) | Scale out (horizontal) |
+| --- | --- | --- |
+| Pros | Simple, no code change, no network hops | Almost no ceiling, built-in redundancy, cheap commodity machines |
+| Cons | A hard ceiling, expensive at the top end, a single point of failure | More complex: balancing, shared state, deployment, debugging |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "Scale up or out?" | Start up (simple), go out when you hit the ceiling or need redundancy. Mention cost and complexity |
+| "What stops you scaling out?" | State kept on servers, and the database. Make the stateless tier scale first, then deal with the data tier |
+| "How many servers do you need?" | Peak load / (capacity x target utilisation). Show the arithmetic |
+| "Why not run at 100% utilisation?" | Latency climbs steeply near full, and a spike or a failure has no room to land |
+
+## Common mistakes
+
+- Adding servers when the real bottleneck is the database.
+- Keeping user sessions in a server's memory.
+- Sizing for the average rather than the peak.
+- Forgetting that the load balancer is itself a single point of failure.
+
+<Callout type="interview">
+  "I would scale the stateless app tier horizontally behind a load balancer, sized for peak at about 60 to 70 percent utilisation, with sessions in a shared store. The database will bottleneck next, so I would watch it and plan read replicas, then partitioning."
+</Callout>
 
 ## Check your understanding
 

@@ -1,0 +1,99 @@
+export const lesson = {
+  title: "Design a ride-sharing service",
+  summary: "Track hundreds of thousands of moving drivers, find the nearest ones in milliseconds, and match each rider exactly once.",
+  level: "advanced",
+  order: 4,
+  minutes: 11,
+  prerequisites: ["concepts/partitioning", "concepts/consistent-hashing", "concepts/queues"],
+};
+
+# Design a ride-sharing service
+
+A rider opens the app and sees cars moving nearby. Behind it, the system must know where every available driver is **right now**, find the closest ones, offer the ride, and make sure two riders never get the same driver. The defining feature is the data: it **moves constantly** and is only useful while it is fresh.
+
+## Requirements
+
+**Functional**
+
+- Drivers report their location continuously.
+- A rider requests a ride, and the system finds nearby drivers and matches one.
+- Show the driver's position on the rider's map as they approach.
+- Record trips and payments.
+
+**Non-functional**
+
+- **Low latency.** Matching should take seconds, and the map must feel live.
+- **High write throughput** from location updates.
+- **Correct matching.** A driver must never be assigned two rides, and a rider must not be matched twice.
+- **Highly available** in every city.
+
+## Back-of-envelope estimate
+
+Assume 300,000 drivers online at the busiest moment.
+
+| Quantity | Calculation | Result |
+| --- | --- | --- |
+| Location updates | 300,000 drivers, one update every 4 seconds | 75,000 writes per second |
+| Rider searches | about 5,000 per second at peak | 5,000 reads per second |
+| Traffic mix | | about 94% writes |
+| Live location data | 300,000 x about 100 bytes | about 30 MB |
+
+The surprising number is the last one. The whole set of current locations is only **30 megabytes**. It is a very high **write rate** over a very small, **short-lived** data set, which is what memory is for.
+
+## Shaping the design
+
+1. **Connection servers.** Drivers keep an open connection and stream their position. A [load balancer](/learn/concepts/load-balancing) spreads connections across a fleet of servers.
+2. **A live location index in memory.** Each update overwrites the driver's previous position. Nothing needs to be durable: if a node is lost, drivers report again within seconds and the index rebuilds itself. A disk-backed database would make every update pay for permanence it does not need.
+3. **Index space by cell.** Divide the map into cells, using a scheme such as **geohash**, **S2** or hexagonal grids. Each driver belongs to one cell. To find nearby drivers, look up the rider's cell and its neighbours, rather than scanning every driver.
+4. **Partition by geography.** Riders only ever search near themselves, so the index can be split by area, with each partition owning a set of cells. See [partitioning](/learn/concepts/partitioning) and [consistent hashing](/learn/concepts/consistent-hashing).
+5. **Match with an atomic claim.** Offering a ride to a driver must be a single atomic step ("assign this driver if they are still free"), so two riders cannot take the same one. Trips and payments are recorded in a durable database, at a much lower rate.
+
+### Hot spots
+
+Geographic partitions are uneven. A stadium or airport at closing time concentrates thousands of riders and drivers in a few cells. Split busy areas into finer cells, and give them more capacity.
+
+### Staleness
+
+Stale locations are worse than missing ones. Give each entry a short **time to live**, so a driver whose app has gone offline disappears from search within seconds.
+
+## What the checker looks at
+
+It sends 80,000 requests per second, 94% writes. It expects every response within 400 milliseconds, nothing above 80% load, a load balancer, an in-memory index split into at least four partitions, survival of losing an index node or a connection server, and no single point of failure.
+
+<Callout type="note">
+  The simulator treats a location update as one write to one store, and does not model geography or matching. Hot cities and the atomic claim are design reasoning.
+</Callout>
+
+<StudyLink id="ride-sharing">Design it on the canvas</StudyLink>
+
+## Trade-offs to think about afterwards
+
+- How often should drivers report? Less often saves load but makes the map jumpy and the matching less accurate.
+- A rider and a driver are in different partitions near a boundary. How do you search across it?
+- A city goes offline. How quickly can another region take over its index?
+
+## Check your understanding
+
+<Quiz
+  question="Why is the live driver location data usually kept in memory rather than a durable database?"
+  options={[
+    "Durable databases cannot store coordinates.",
+    "It is a high rate of overwrites of data that is stale in seconds, so permanence is wasted effort.",
+    "Memory is cheaper than disk for every workload.",
+    "Riders must never see old data.",
+  ]}
+  answer={1}
+  explanation="Each driver's position is replaced every few seconds. Making each write durable adds cost and latency for data that nobody needs after it has been replaced."
+/>
+
+<Quiz
+  question="How does the system find drivers near a rider quickly?"
+  options={[
+    "It compares the rider with every driver in the world.",
+    "It divides the map into cells, and checks the rider's cell and the neighbouring ones.",
+    "It asks drivers to reply.",
+    "It uses the driver's phone number.",
+  ]}
+  answer={1}
+  explanation="Indexing by cell turns a search over all drivers into a lookup of a handful of nearby cells."
+/>

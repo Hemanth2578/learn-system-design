@@ -1,12 +1,25 @@
 export const lesson = {
   title: "Caching",
   summary: "Serve repeated reads from fast memory, choose what to evict, and keep cached data from going stale.",
-  order: 4,
-  minutes: 6,
+  level: "beginner",
+  order: 6,
+  minutes: 10,
   prerequisites: ["concepts/scalability"],
 };
 
 # Caching
+
+## In plain words
+
+You keep your most-used tools on the workbench instead of walking to the garage every time. A cache is the workbench: a small, fast place holding copies of things you use often, so you avoid the slow trip to the original. The risk is that a copy can be out of date, and the workbench is small, so you must decide what to throw out when it is full.
+
+**Key terms**
+
+- **Hit and miss:** the copy was there, or it was not.
+- **Hit ratio:** the share of requests answered by the cache.
+- **TTL (time to live):** how long a copy may be kept before it expires.
+- **Eviction:** choosing what to remove when the cache is full.
+- **Invalidation:** removing or updating a copy because the original changed.
 
 A **cache** stores a copy of data in a place that is faster to read than its source, usually memory in front of a database. It works because real traffic is repetitive: a small fraction of the data gets most of the reads.
 
@@ -50,6 +63,50 @@ Watch out for a **cache stampede**: a popular entry expires, and thousands of re
 
 <Callout type="tip">
   In the [playground](/playground), build a client, app server and SQL database with 20 app servers at 10,000 reads per second. The database is overloaded. Put a cache between the app and the database and watch the database load fall.
+</Callout>
+
+## When to use it, and when not to
+
+Use a cache for data that is read far more than it is written, is expensive to compute or fetch, and can tolerate being slightly stale: profiles, product pages, computed feeds, session data.
+
+Avoid caching data that must always be exact (an account balance at the moment of payment), data that is rarely read twice, or anything where you cannot say how an entry becomes invalid.
+
+## How to use it, step by step
+
+1. **Find the hot, read-heavy data** and decide how stale it may be.
+2. **Choose a pattern.** Cache-aside is the usual start: the app checks the cache, and on a miss loads from the database and fills the cache.
+3. **Choose where it lives:** the client, a CDN, application memory, or a shared cache.
+4. **Set a TTL** as a safety net, plus explicit invalidation when data is updated.
+5. **Choose an eviction policy.** LRU is a good default.
+6. **Protect against stampedes:** let one request refill while others wait, and add jitter to TTLs.
+7. **Measure the hit ratio** and the load on the source.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| A large cut in latency and database load | Stale data, and invalidation bugs |
+| A cheap way to absorb read spikes | One more moving part to run and monitor |
+| Shields the database from hot keys | A cold cache after a restart can overload the source |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "How do you keep the cache consistent with the database?" | TTL plus invalidation on write. State how stale is acceptable. Use write-through if it must be fresher |
+| "What is a cache stampede?" | Many misses at once after an expiry. Fix with request coalescing, TTL jitter and early refresh |
+| "Cache-aside, write-through or write-back?" | Compare simplicity, freshness, and the risk of losing writes with write-back |
+| "What if the cache goes down?" | The database must survive the load, or you shed load. Plan the warm-up |
+
+## Common mistakes
+
+- No plan for invalidation.
+- Caching everything, so nothing useful stays in.
+- Letting all entries expire at the same moment.
+- Treating the cache as the source of truth.
+
+<Callout type="interview">
+  "Reads are about 95 percent of traffic and a small set of items is hot, so I would add a cache-aside layer with LRU eviction and a short TTL, invalidating on write. That cuts database load by roughly the miss rate, around twenty times. The risks are staleness and stampedes, so I would add TTL jitter."
 </Callout>
 
 ## Check your understanding

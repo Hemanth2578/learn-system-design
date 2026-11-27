@@ -1,0 +1,137 @@
+export const lesson = {
+  title: "Stream processing and windows",
+  summary: "Compute over events as they arrive, group them by time, and cope with events that show up late.",
+  level: "advanced",
+  order: 8,
+  minutes: 11,
+  prerequisites: ["concepts/pubsub"],
+};
+
+# Stream processing and windows
+
+## In plain words
+
+Counting cars passing a toll booth. One way is **batch**: wait until the end of the day, then count them all. Another is **streaming**: keep a live tally for each five-minute period. But a car's record can reach the office late, perhaps because of a radio delay, so you must decide how long to wait before closing each five-minute tally. Stream processing is computing results continuously as events arrive, and dealing with the fact that events can arrive late or out of order.
+
+**Key terms**
+
+- **Event time and processing time:** when something happened, and when the system saw it.
+- **Window:** a slice of time to calculate over, such as five minutes.
+- **Watermark:** the system's estimate that no older events will still arrive.
+- **Late data:** an event that arrives after its window has closed.
+- **Checkpoint:** a saved copy of the processor's state, used to recover.
+- **State:** what the processor remembers, such as running counts.
+
+**Batch processing** waits until it has a large pile of data, then computes over all of it, for example a nightly report. **Stream processing** computes continuously as events arrive, so results such as a live dashboard, a fraud alert or a rolling count are available within seconds.
+
+## Event time and processing time
+
+Two clocks matter:
+
+- **Event time** is when the event actually happened, for example when the user tapped.
+- **Processing time** is when the system sees it.
+
+They differ because of network delays, retries and offline devices. A phone that was offline can send an hour-old event now. If you group by processing time, results drift with delays. For correct answers, group by **event time**.
+
+## Windows
+
+An endless stream has no end to sum up, so you compute over **windows**:
+
+- **Tumbling windows** are fixed and do not overlap: every minute, a new bucket. Each event belongs to exactly one.
+- **Sliding windows** overlap: "the last 10 minutes, updated every minute". An event can belong to several.
+- **Session windows** group events by activity: a window stays open while a user keeps acting, and closes after a gap.
+
+## Late events and watermarks
+
+If events arrive out of order, how long should a window wait before it closes? A **watermark** is the system's estimate that "no more events older than this will arrive". When the watermark passes the end of a window, the window closes and its result is emitted.
+
+You can **allow lateness**, keeping windows open a little longer to catch stragglers. It is a direct trade-off: more lateness means more accurate results and also more delay and memory.
+
+<StreamWindowDemo />
+
+Set the lateness to zero and see events that arrived after their window closed get dropped. Raise it and the window stays open to include them.
+
+## Correctness and state
+
+- Stream processors keep **state** (running counts, windows in progress). It must survive crashes, so processors **checkpoint** state periodically to durable storage and resume from the last checkpoint.
+- Because a replay after a crash can reprocess events, the end result is usually **exactly-once in effect**, achieved by checkpointing plus idempotent or transactional outputs, as discussed in the queues lesson.
+- Partition the stream by key so all events for a key reach the same worker, which can then keep that key's state locally.
+
+## Architectures
+
+- **Lambda architecture** runs a batch path (accurate, slow) alongside a stream path (fast, approximate) and merges them. It works, but means two codebases.
+- **Kappa architecture** uses only the stream, replaying the retained log when you need to recompute.
+
+## When to use it, and when not to
+
+Use stream processing when the answer is needed in seconds or minutes: fraud detection, live dashboards, alerts, monitoring and real-time recommendations.
+
+If a daily or hourly batch is good enough, use batch: it is simpler to build, test and reprocess. Streaming brings state, ordering and late-data problems that you should only accept when the freshness is worth it.
+
+## How to use it, step by step
+
+1. **Define the output and how fresh it must be.**
+2. **Use event time,** not processing time, so delays do not distort results.
+3. **Choose the window type:** tumbling for fixed buckets, sliding for rolling views, session for bursts of activity.
+4. **Set the watermark and allowed lateness,** balancing accuracy against delay and memory.
+5. **Partition the stream by key,** so each worker keeps the state for its keys.
+6. **Checkpoint state regularly,** and write results idempotently or transactionally so a replay does not double count.
+7. **Keep the raw events** so you can replay and recompute.
+8. **Monitor** lag, late events and state size.
+
+## Pros and cons
+
+| | Pros | Cons |
+| --- | --- | --- |
+| Streaming | Results in seconds, continuous | Complex state, late data, harder testing |
+| Batch | Simple, easy to rerun | Results are delayed |
+| Allowing lateness | More accurate windows | More delay and memory |
+| Lambda design (batch plus stream) | Fast approximate and slow exact results | Two codebases to keep in step |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "How do you handle late events?" | Watermarks and allowed lateness, a side output for very late data, and a correction path if accuracy matters |
+| "Exactly-once processing?" | Checkpointing plus idempotent or transactional output gives the effect of exactly-once |
+| "Lambda or kappa?" | Lambda has batch and stream paths. Kappa uses only the stream and replays from the retained log |
+| "How big should a window be?" | From the question being asked, balancing freshness against noise and state size |
+| "What if one key is very hot?" | Skew: split the key, pre-aggregate, or use a combiner before the shuffle |
+
+## Common mistakes
+
+- Windowing by processing time and getting results that drift with delays.
+- No checkpoints, so a crash loses all state.
+- State that grows without bound.
+- Silently dropping late events.
+- A skewed key that overloads one worker.
+
+<Callout type="interview">
+  "I would count events in tumbling windows by event time, partitioned by key, with a watermark that allows a short lateness. State is checkpointed and the output is idempotent, so a replay after a crash does not double count. I would keep the raw events in the log so we can recompute if the logic changes."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="Why should aggregations usually be grouped by event time rather than processing time?"
+  options={[
+    "Event time reflects when things actually happened, so network delays do not distort the results.",
+    "Processing time is not available.",
+    "Event time is always earlier.",
+    "It uses less memory.",
+  ]}
+  answer={0}
+  explanation="Delays, retries and offline devices make processing time drift. Grouping by event time gives results that match reality."
+/>
+
+<Quiz
+  question="An event arrives after the watermark has passed the end of its window, and no lateness is allowed. What typically happens?"
+  options={[
+    "The window reopens.",
+    "The event is added to the next window.",
+    "The event is dropped or handled as late data.",
+    "The stream stops.",
+  ]}
+  answer={2}
+  explanation="The window has already emitted its result. Unless lateness is allowed, the straggler is dropped or sent to a side output."
+/>

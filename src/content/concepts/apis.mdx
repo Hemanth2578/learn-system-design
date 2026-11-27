@@ -1,0 +1,127 @@
+export const lesson = {
+  title: "APIs, pagination and idempotency",
+  summary: "Designing the interface well: choosing a style, paging through changing data, and making retries safe.",
+  level: "beginner",
+  order: 4,
+  minutes: 11,
+  prerequisites: [],
+};
+
+# APIs, pagination and idempotency
+
+## In plain words
+
+An API is a restaurant menu and its waiter. The menu lists what you can order and how to ask. You do not walk into the kitchen. Mistakes happen: if the waiter did not hear you and you ask again, a good restaurant makes sure "one soup" does not become two soups. That is **idempotency**. And when the menu is huge, you ask for the next page, not the whole book at once. That is **pagination**.
+
+**Key terms**
+
+- **Endpoint:** one address you can call, such as "create an order".
+- **REST:** a common style where URLs name things and HTTP verbs act on them.
+- **Idempotent:** doing it twice has the same effect as once.
+- **Pagination:** returning a long list in small pieces.
+- **Cursor:** a marker for "where I stopped", used to fetch the next piece.
+
+The API is the contract between your system and its callers. A good one is easy to use, hard to misuse, and survives failures, because on a real network requests are retried, delayed and duplicated.
+
+## Choosing a style
+
+| Style | Strengths | Watch out for |
+| --- | --- | --- |
+| **REST** over HTTP | Simple, cacheable, understood everywhere | Several round trips to assemble a screen |
+| **gRPC** | Compact binary messages, strict contracts, streaming | Harder to call from a browser, less human-readable |
+| **GraphQL** | The client asks for exactly the fields it needs | Expensive queries need limits, and caching is harder |
+
+For a public interview answer, REST is the usual default. Mention gRPC for internal service-to-service calls where efficiency matters.
+
+## Pagination
+
+Never return an unbounded list. There are two main approaches.
+
+- **Offset:** "give me items 20 to 29". Easy to build, and lets users jump to a page. But offsets are positions, so when items are added or removed at the top while someone is paging, the positions shift. They see repeats, or miss items entirely. Large offsets are also slow, because the database still walks past all the skipped rows.
+- **Cursor (keyset):** "give me 10 items older than this one". The cursor marks a place in the data rather than a position, so changes above it do not matter, and the query can use an index.
+
+<PaginationDemo />
+
+Use cursors for feeds and anything that changes quickly. Use offsets only for small, stable lists where jumping to a page number matters.
+
+## Idempotency
+
+An operation is **idempotent** if doing it twice has the same effect as doing it once. Setting a value is idempotent. Adding to a balance is not.
+
+This matters because clients retry. If a payment request times out, the client cannot tell whether the charge happened. Retrying a non-idempotent request risks charging twice.
+
+The usual fix is an **idempotency key**: the client generates a unique key for each logical operation and sends it with every attempt. The server remembers the result for that key, so a retry returns the original result instead of repeating the work.
+
+## Other habits of a good API
+
+- Use clear status codes: 2xx for success, 4xx when the caller is wrong, 5xx when you are.
+- Version the API so you can change it without breaking callers.
+- Validate input at the edge and return useful error messages.
+- Tell callers about limits (see the rate limiting lesson).
+
+## When to use it, and when not to
+
+Use REST for public and most internal APIs: it is simple and widely understood. Use gRPC between internal services where efficiency and strict contracts matter. Use GraphQL when many different clients need different slices of the same data.
+
+Avoid GraphQL if your clients are simple and your data fits a few endpoints. Avoid offset pagination on fast-changing feeds, and avoid cursors where users really must jump to page 47.
+
+## How to use it, step by step
+
+1. **List the main things the system does,** and name them as nouns (resources) and verbs.
+2. **Define endpoints,** for example `POST /orders` to create and `GET /orders/{id}` to read one.
+3. **Choose a pagination style per list:** cursor for feeds, offset for small, stable lists.
+4. **Make anything that could be retried idempotent,** usually with an idempotency key.
+5. **Return clear status codes** and useful error messages.
+6. **Version the API** (for example `/v1/`) before you need to.
+7. **Add limits,** and tell callers about them with rate limit headers.
+
+## Pros and cons
+
+| Choice | Pros | Cons |
+| --- | --- | --- |
+| REST | Simple, cacheable, universal | Chatty, and can over- or under-fetch |
+| gRPC | Fast, strictly typed, supports streaming | Poor browser support, harder to inspect by eye |
+| GraphQL | Clients ask for exactly what they need | Expensive queries need limits, and caching is harder |
+| Offset pagination | Easy, and supports jumping to a page | Repeats and gaps when data changes, slow for large offsets |
+| Cursor pagination | Stable and fast with an index | No jumping to an arbitrary page |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "How do you stop duplicate payments on retry?" | An idempotency key stored with the result, and the same response on repeat |
+| "Offset or cursor?" | Cursor for feeds and changing data. Explain the repeats-and-gaps problem and the index benefit |
+| "How do you evolve an API?" | Versioning, additive changes, and deprecation periods |
+| "REST or gRPC?" | REST for external callers, gRPC for internal efficiency, with reasons |
+
+## Common mistakes
+
+- Returning unbounded lists.
+- Using POST for everything and ignoring status codes.
+- Letting a retry create a second order.
+- Changing a response shape without versioning.
+
+<Callout type="interview">
+  "For the feed endpoint I would use cursor pagination, because the list changes constantly and offsets would repeat or skip items. For anything that creates money or orders, I would require an idempotency key, so a client retry after a timeout is safe."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="A client times out while creating a payment and retries the request. How do you avoid charging the customer twice?"
+  options={[
+    "Never allow retries.",
+    "Charge only when the server is idle.",
+    "Have the client send an idempotency key so the server can recognise the repeat.",
+    "Use GET instead of POST.",
+  ]}
+  answer={2}
+  explanation="With a unique key per operation, the server returns the stored result for a repeat instead of charging again."
+/>
+
+<Quiz
+  question="Which pagination style can show an item twice when new items are posted while the user is paging?"
+  options={["Offset", "Cursor", "Both, equally", "Neither"]}
+  answer={0}
+  explanation="Offsets are positions. New items at the top push everything down, so the next page can start with items the user has already seen."
+/>

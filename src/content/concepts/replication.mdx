@@ -1,12 +1,25 @@
 export const lesson = {
   title: "Replication",
   summary: "Keep copies of your data on several machines, and understand what replication lag does to readers.",
+  level: "intermediate",
   order: 2,
-  minutes: 7,
+  minutes: 11,
   prerequisites: ["concepts/scalability"],
 };
 
 # Replication
+
+## In plain words
+
+Imagine photocopying an important document and keeping the copies in different buildings. If one building burns down, you still have the others, and several people can read at once. The hard part is what happens when you edit the original: how quickly do the copies catch up? Replication is keeping copies of your data on several machines, and deciding how closely they must agree.
+
+**Key terms**
+
+- **Leader and follower:** the leader accepts writes, and followers copy it.
+- **Replica:** any copy of the data.
+- **Replication lag:** how far behind a follower is.
+- **Failover:** promoting a follower when the leader fails.
+- **Synchronous and asynchronous:** whether a write waits for followers, or not.
 
 **Replication** means keeping a copy of the same data on more than one machine. It buys you three things: the service survives a machine failure, reads can be spread over many copies, and a copy can sit close to users in another region.
 
@@ -37,6 +50,53 @@ When the leader dies, a follower must be promoted. This is harder than it sounds
 
 <Callout type="note">
   Other layouts exist. Multi-leader setups accept writes in several places and must resolve conflicting edits. Leaderless setups send each write to several replicas and rely on quorums, which the consistency lesson covers.
+</Callout>
+
+## When to use it, and when not to
+
+Use replication for availability (survive a machine failure), for read scaling (spread reads over copies), and for latency (a copy near users). Use at least one follower for any database you cannot afford to lose.
+
+Do not rely on it to scale **writes**: in the common single-leader design every write still goes through one leader. Do not mistake it for a backup either: a replica copies a bad delete just as faithfully as a good write.
+
+## How to use it, step by step
+
+1. **Start with one leader and one or two followers.**
+2. **Pick the acknowledgement mode.** Semi-synchronous (wait for one follower) is a common compromise.
+3. **Route reads:** tolerant reads to followers, and reads that must see a user's own write to the leader.
+4. **Monitor replication lag,** and alert when it grows.
+5. **Plan failover:** detect failure, pick the most up-to-date follower, promote it, redirect writes, and **fence** the old leader so it cannot accept writes if it returns.
+6. **Spread replicas across failure domains,** such as zones.
+7. **Rehearse failover** and keep separate backups.
+
+## Pros and cons
+
+| | Pros | Cons |
+| --- | --- | --- |
+| Asynchronous | Fast writes | Followers lag, and a leader crash can lose recent writes |
+| Synchronous | No acknowledged write is lost | Slower writes, and one slow follower stalls them |
+| Single leader | Simple, no write conflicts | Writes do not scale, and failover is delicate |
+| Multi-leader | Writes in several places | Conflicting writes must be resolved |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "Synchronous or asynchronous?" | Durability versus latency. Semi-synchronous is the usual middle path. State what data loss you can accept |
+| "A user saves a profile and sees the old one. Why?" | Replication lag. Fix with read-your-writes: read from the leader shortly after a write |
+| "What happens when the leader fails?" | Detection delay, promotion, possible loss of unreplicated writes, and split brain, prevented by fencing |
+| "How do you scale writes?" | You cannot with one leader. Partition the data |
+| "When would you use multi-leader?" | Multiple regions or offline editing, accepting conflict resolution |
+
+## Common mistakes
+
+- Reading from a follower immediately after a write and showing stale data.
+- Not monitoring lag.
+- Automatic failover with no fencing, causing two leaders.
+- All replicas in one zone.
+- Treating a replica as a backup.
+
+<Callout type="interview">
+  "I would use a single leader with two followers in different zones, semi-synchronous so at least one copy is current. Reads that must be fresh go to the leader, and others to followers. Writes scale later by partitioning. Failover is automatic with fencing, and I would keep point-in-time backups separately."
 </Callout>
 
 ## Check your understanding

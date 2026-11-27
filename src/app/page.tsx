@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LESSONS } from "@/content/registry";
-import { lessonHref, lessonsByTrack } from "@/lib/lessons";
+import { LEVELS, LEVEL_TITLES, groupByLevel, lessonHref, lessonsByTrack } from "@/lib/lessons";
 import { SITE_NAME } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -106,8 +106,8 @@ export default function Home() {
             <li className="rounded-xl border border-zinc-200 p-5 dark:border-zinc-800">
               <h3 className="font-semibold">{grouped.concepts.length} concept lessons</h3>
               <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-                Scaling, replication, partitioning, caching, consistency and queues, each with an interactive widget you can
-                push until it breaks.
+                From estimation and APIs to consensus and multi-region design, in three levels. Every lesson has an
+                interactive widget you can push until it breaks.
               </p>
             </li>
             <li className="rounded-xl border border-zinc-200 p-5 dark:border-zinc-800">
@@ -137,16 +137,25 @@ export default function Home() {
                 <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
                   {track === "concepts" ? "Concepts" : "Case studies"}
                 </h3>
-                <ol className="space-y-1.5">
-                  {grouped[track].map((lesson) => (
-                    <li key={lesson.id}>
-                      <Link href={lessonHref(lesson)} className="text-sky-700 underline underline-offset-2 hover:no-underline dark:text-sky-400">
-                        {lesson.title}
-                      </Link>
-                      <span className="ml-2 text-xs text-zinc-600 dark:text-zinc-400">{lesson.minutes} min</span>
-                    </li>
-                  ))}
-                </ol>
+                {LEVELS.map((level) => {
+                  const list = groupByLevel(grouped[track])[level];
+                  if (list.length === 0) return null;
+                  return (
+                    <div key={level} className="mb-4">
+                      <h4 className="mb-1 text-sm font-medium">{LEVEL_TITLES[level]}</h4>
+                      <ol className="space-y-1.5">
+                        {list.map((lesson) => (
+                          <li key={lesson.id}>
+                            <Link href={lessonHref(lesson)} className="text-sky-700 underline underline-offset-2 hover:no-underline dark:text-sky-400">
+                              {lesson.title}
+                            </Link>
+                            <span className="ml-2 text-xs text-zinc-600 dark:text-zinc-400">{lesson.minutes} min</span>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  );
+                })}
               </div>
             ))}
           </div>

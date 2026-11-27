@@ -1,0 +1,125 @@
+export const lesson = {
+  title: "Availability and reliability",
+  summary: "What the nines mean, why chains of components are weaker than their parts, and how redundancy fixes it.",
+  level: "beginner",
+  order: 7,
+  minutes: 10,
+  prerequisites: [],
+};
+
+# Availability and reliability
+
+## In plain words
+
+Availability is how often the lights are on. A shop open 99 percent of the time is closed for about three and a half days a year. A spare generator helps: if the main power fails, the backup takes over. But a chain of things that must all work (power, till, card reader, door) is weaker than any single one, because any failure closes the shop.
+
+**Key terms**
+
+- **Nines:** shorthand for availability, such as "three nines" for 99.9%.
+- **Redundancy:** keeping spares so one failure does not stop service.
+- **Single point of failure:** a part with no backup whose failure stops everything.
+- **Failover:** switching to the spare.
+- **SLI, SLO, SLA:** the measurement, the target, and the promise to customers.
+
+**Availability** is the share of time a system is working and reachable. **Reliability** is closely related: the system does the right thing, consistently, over time. Interviewers often state a target such as "99.99% available" and expect you to know what it implies.
+
+## The nines
+
+| Availability | Downtime per year |
+| --- | --- |
+| 99% (two nines) | about 3.7 days |
+| 99.9% (three nines) | about 8.8 hours |
+| 99.99% (four nines) | about 53 minutes |
+| 99.999% (five nines) | about 5 minutes |
+
+Each extra nine cuts allowed downtime by ten, and gets much more expensive. Ask what the business actually needs. A batch report can tolerate hours of downtime. A payment system cannot.
+
+## Components in a row
+
+A request usually passes through several components, such as a load balancer, an app server and a database. If **any** of them being down breaks the request, the system is only as available as all of them together: you **multiply** their availabilities.
+
+Four components at 99.9% each give 0.999 to the power 4, about 99.6%. That is nearly 35 hours of downtime a year, even though each part looks excellent.
+
+## Redundancy in parallel
+
+Keep two copies of a component, so that the request succeeds if **either** works. Now it fails only if **both** fail. The chance of both failing is the product of the failure chances. Two copies at 99% give 1 minus 0.01 times 0.01, which is 99.99%.
+
+<AvailabilityDemo />
+
+Notice the pattern: long chains lower availability, and redundancy at each step raises it. That is why designs avoid **single points of failure**, any component with no backup whose failure takes the system down.
+
+## Making redundancy real
+
+- **Independent failure.** Two copies in the same rack, power feed or data centre can fail together. Spread them across **failure domains**: machines, racks, zones, regions.
+- **Fast failover.** A spare that takes ten minutes to take over still costs ten minutes of downtime. Health checks and automatic failover matter.
+- **State is the hard part.** Stateless servers are easy to duplicate. Databases need replication, and that brings consistency questions (see the replication lesson).
+
+## SLI, SLO, SLA
+
+- An **SLI** (indicator) is a measurement, such as the share of requests that succeed.
+- An **SLO** (objective) is your internal target for it, such as 99.9%.
+- An **SLA** (agreement) is a promise to customers, usually with penalties. Set it looser than your SLO.
+
+<Callout type="tip">
+  In the [playground](/playground), build a client, one app server and one database, and run it. Then add replicas and a load balancer and read the design review: every warning about a single point of failure is an availability problem.
+</Callout>
+
+## When to use it, and when not to
+
+Invest in high availability for anything users or revenue depend on in real time: checkout, login, messaging. Aim for the cheapest target that meets the real need.
+
+Do not chase five nines for an internal report, a batch job or an early prototype. Each extra nine costs much more, and may be unnecessary.
+
+## How to use it, step by step
+
+1. **Ask what the business needs,** and what an hour of downtime costs.
+2. **Draw the request path** and mark every component that is in series.
+3. **Find each single point of failure.**
+4. **Add redundancy across independent failure domains:** machines, zones, regions.
+5. **Automate health checks and failover,** and make it fast.
+6. **Practise failure:** turn components off on purpose.
+7. **Monitor against an SLO.**
+
+## Pros and cons of adding redundancy
+
+| Pros | Cons |
+| --- | --- |
+| Survives machine and zone failures | Costs more, because spare capacity sits idle |
+| Allows maintenance without downtime | State must be replicated, which brings consistency problems |
+| Raises availability dramatically for little work on stateless parts | More components, so more new ways to fail |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "How do you get to 99.99%?" | Remove single points of failure, redundancy at each tier, automatic failover, multi-zone, and the arithmetic of series versus parallel |
+| "Availability or consistency?" | During a network partition you must choose. Say which your product needs, and why |
+| "Active-active or active-passive?" | Active-active uses all capacity and fails over instantly but is harder with state. Passive is simpler but has failover time and idle cost |
+| "What is a failure domain?" | A set of things that fail together: a rack, a zone, a provider. Spread copies across them |
+
+## Common mistakes
+
+- Redundancy inside one rack or zone, so one event takes both copies.
+- Forgetting that the load balancer, DNS or database can be single points of failure.
+- Never testing failover.
+- Promising a number with no way to measure it.
+
+<Callout type="interview">
+  "Four components in series at 99.9 percent give only about 99.6 percent. To reach four nines I would add redundancy at each tier across availability zones, with health checks and automatic failover, and remove single points of failure such as a lone database leader by using a replica with promotion."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="A request passes through three components in a row, each 99.9% available. About how available is the whole path?"
+  options={["99.9%", "99.7%", "99.99%", "100%"]}
+  answer={1}
+  explanation="Availabilities multiply: 0.999 x 0.999 x 0.999 is about 0.997. Every component you add in a row lowers the total."
+/>
+
+<Quiz
+  question="You run two independent copies of a service, each 99% available, and a request succeeds if either works. About what is the combined availability?"
+  options={["99%", "99.9%", "99.99%", "98%"]}
+  answer={2}
+  explanation="The request fails only if both fail: 0.01 x 0.01 = 0.0001, so the combined availability is 99.99%."
+/>

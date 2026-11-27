@@ -1,0 +1,129 @@
+export const lesson = {
+  title: "Conflict resolution: clocks and CRDTs",
+  summary: "What to do when two replicas change the same data at the same time, and how to detect and merge it.",
+  level: "advanced",
+  order: 4,
+  minutes: 12,
+  prerequisites: ["concepts/consistency"],
+};
+
+# Conflict resolution: clocks and CRDTs
+
+## In plain words
+
+Two people edit the same document on separate laptops while offline. When they reconnect, whose changes win? Quietly throwing away one person's work is the worst answer, but it is what a simple "latest wins" rule does. Better systems either notice that the edits happened at the same time and merge them, or use data structures designed so that any order of merging gives the same result.
+
+**Key terms**
+
+- **Concurrent writes:** changes made without knowing about each other.
+- **Last write wins (LWW):** keep the change with the latest timestamp, and drop the other.
+- **Vector clock:** counters that reveal whether one change happened before another.
+- **CRDT:** a data type that merges automatically and always converges.
+- **Merge:** combining two versions into one.
+
+Systems that accept writes in more than one place, such as multi-leader and leaderless databases, collaborative editors and offline-capable apps, face a problem single-leader systems avoid: two users can change the same item **concurrently**, without knowing about each other. When the replicas sync, they disagree. Something must decide the outcome.
+
+## Why wall clocks are not enough
+
+The tempting rule is "the latest timestamp wins". But clocks on different machines are never perfectly in step, and a write with an earlier real time can carry a later timestamp. Worse, "last write wins" (**LWW**) silently **discards** one of two legitimate updates. No error is raised, and data is lost.
+
+LWW is acceptable when losing an update is harmless, such as a "last seen" time. It is dangerous for anything where each update matters.
+
+## Detecting concurrency: vector clocks
+
+To tell whether one update happened **before** another, or whether they were **concurrent**, track causality instead of time. A **vector clock** keeps a counter per replica. Each replica increments its own counter when it makes a change, and merges counters when it receives another replica's data.
+
+Comparing two clocks:
+
+- If every counter in A is at most the one in B, A **happened before** B, so B simply replaces A.
+- If each has a counter greater than the other's, the updates are **concurrent**: neither knew about the other. This is a real conflict that needs resolving.
+
+## Resolving conflicts
+
+- **Keep both and let the application merge.** A shopping cart can take the union of the two carts. Dynamo-style stores return all concurrent versions to the client.
+- **Let the user decide**, as version control does with merge conflicts.
+- **Use a data type that merges automatically**, which brings us to CRDTs.
+
+## CRDTs
+
+A **conflict-free replicated data type** is designed so that any two replicas can merge in any order and still converge to the same state. The merge operation must be **commutative**, **associative** and **idempotent**.
+
+The simplest example is a **grow-only counter**. Each replica keeps its own count, and the value is the sum. Merging takes the **maximum** per replica.
+
+<ConflictDemo />
+
+Last write wins loses the increments from the replica that was not last. The counter CRDT keeps every one. Other CRDTs exist for sets, registers and text, and power collaborative editing and some distributed databases.
+
+## Trade-offs
+
+- CRDTs give availability and convergence without coordination, but only for operations that can be expressed as mergeable. Not everything can, such as "withdraw money unless the balance is too low", which needs coordination.
+- They carry metadata (per-replica counters, tombstones for deletes) that grows over time.
+
+## When to use it, and when not to
+
+You need conflict handling whenever writes to the same data can be accepted in more than one place: multi-leader and leaderless databases, multi-region active-active setups, offline-first apps and collaborative editing.
+
+First ask whether you can **avoid** conflicts by sending every write for a key to one owner, or giving each user a home region. If you can, do. Use last write wins only where losing an update is harmless.
+
+## How to use it, step by step
+
+1. **Try to avoid conflicts:** a single writer per key, or a home region per user.
+2. **If you cannot,** decide per data type what "merge" means: add the amounts, take the union, keep both.
+3. **Choose a mechanism:**
+   - last write wins for low-value data such as a "last seen" time,
+   - vector clocks to detect concurrency, with an application or user merge,
+   - a CRDT where the data fits one, such as counters, sets or text.
+4. **Keep the metadata small:** clean up old entries and tombstones.
+5. **Show real conflicts to the user** when no automatic rule is right.
+6. **Test with network partitions** and concurrent edits.
+
+## Pros and cons
+
+| Approach | Pros | Cons |
+| --- | --- | --- |
+| Last write wins | Trivial to implement | Silently loses updates, and depends on clocks |
+| Vector clocks plus merge | Detects real conflicts, loses nothing | The application must merge, and clocks grow |
+| CRDTs | Merge automatically, in any order, with no coordination | Only for certain data types, cannot enforce rules like "never below zero", extra metadata |
+| Avoiding conflicts | No merge logic at all | Needs routing, and less availability for the owner's data |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "Why not just use timestamps?" | Clocks differ between machines, so a later update can carry an earlier timestamp, and one concurrent change is discarded |
+| "What does last write wins lose?" | One of two legitimate concurrent updates, with no error |
+| "What are the limits of CRDTs?" | They cannot enforce invariants that need coordination, such as a non-negative balance, and metadata grows |
+| "How would you avoid conflicts?" | One owner per key, or a home region per user, with routing |
+| "CRDT or operational transform for a shared document?" | Both merge concurrent edits. CRDTs need no central server, operational transform is common with one |
+
+## Common mistakes
+
+- Using last write wins for important data.
+- Assuming clocks are synchronised.
+- Letting CRDT metadata grow without cleanup.
+- Hiding conflicts instead of surfacing them.
+
+<Callout type="interview">
+  "I would first avoid conflicts by giving each user a home region that owns their writes. Where concurrent writes remain, such as a like counter, I would use a CRDT counter so no increment is lost. For documents users edit together, I would use a CRDT or operational transform, and I would never use last write wins for anything important."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="Two replicas each add 1 to a counter while disconnected, then sync using last write wins on the counter value. What can go wrong?"
+  options={[
+    "Nothing, the result is always correct.",
+    "The result is doubled.",
+    "One replica's increment is lost, because only one value is kept.",
+    "The replicas can never sync again.",
+  ]}
+  answer={2}
+  explanation="Each replica holds the value 1. Last write wins keeps one of them, so the final value is 1 instead of 2."
+/>
+
+<Quiz
+  question="Replica A has clock {A: 2} and replica B has clock {B: 1}. How are the two versions related?"
+  options={["A is older", "They are concurrent", "B is older", "They are identical"]}
+  answer={1}
+  explanation="A has seen two of its own changes and none of B's. B has seen one of its own and none of A's. Neither happened before the other."
+/>

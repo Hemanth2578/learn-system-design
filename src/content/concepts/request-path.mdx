@@ -1,0 +1,126 @@
+export const lesson = {
+  title: "How a request travels: DNS, CDN and connections",
+  summary: "Where the time goes between a click and the first byte, and which tools remove it.",
+  level: "beginner",
+  order: 3,
+  minutes: 10,
+  prerequisites: [],
+};
+
+# How a request travels: DNS, CDN and connections
+
+## In plain words
+
+Sending a request across the internet is like posting a letter to a faraway friend. First you look up their address (DNS). Then you arrange a secure line (the handshakes). Only then does the message travel and the reply come back. Most of the waiting is the **travel time**, not the thinking. A CDN is like keeping copies of popular books in a library near every reader, so nobody waits for the original to be posted.
+
+**Key terms**
+
+- **DNS:** the phone book that turns a name into an address.
+- **Round trip time (RTT):** how long a message takes to go out and come back.
+- **TLS:** the encryption set-up that makes HTTPS secure.
+- **CDN:** a network of servers near users that store copies of content.
+- **Cache hit or miss:** whether the nearby copy was available or not.
+
+Before a server runs any of your code, a request has already spent time finding the server and setting up a connection. For a user far from your data centre, that setup can cost more than your application does.
+
+## The steps
+
+1. **DNS lookup.** The browser turns a name into an IP address. Answers are cached by the browser, the operating system and the resolver, for as long as the record's **TTL** allows.
+2. **TCP handshake.** One round trip to open the connection.
+3. **TLS handshake.** At least one more round trip to secure it. Resuming an earlier session can shorten this.
+4. **The request and response.** One more round trip, plus the time your server spends working.
+
+Each step that crosses a long distance pays the **round-trip time (RTT)**. Light in fibre is fast, but a path between continents is still around 100 to 150 milliseconds there and back, and you pay it several times.
+
+## What removes the time
+
+| Tool | What it saves |
+| --- | --- |
+| DNS caching | The lookup, on repeat visits |
+| Connection reuse (keep-alive, HTTP/2) | The TCP and TLS handshakes for later requests |
+| A **CDN** | Most of the distance: static content is served from an edge location near the user |
+| An application cache | The database time inside the server |
+
+A CDN keeps copies of files, and sometimes whole pages, at edge locations around the world. A request that the edge can answer never travels to your origin. If the edge does not have it (a **cache miss**), it fetches from the origin and keeps a copy for next time.
+
+<RequestPathDemo />
+
+## Design notes
+
+- Put static assets (images, scripts, video) behind a CDN first. They are large, identical for everyone, and cacheable.
+- Set sensible cache lifetimes. Long lifetimes save traffic, but you need a way to change the file, such as a version in its name.
+- A short DNS TTL lets you move traffic quickly during an incident, at the cost of more lookups.
+- Dynamic, personalised responses are harder to cache, but the CDN can still terminate the connection near the user, which saves the handshakes.
+
+<Callout type="note">
+  When a design question mentions users around the world, ask where they are and where the data lives. Latency between regions is a physical limit, not a software problem.
+</Callout>
+
+## When to use it, and when not to
+
+Use a CDN for anything that is the same for many users and changes rarely: images, scripts, video, public pages. Always reuse connections (keep-alive, HTTP/2). Cache DNS answers sensibly.
+
+Think twice about a CDN for highly personalised or constantly changing responses. The hit ratio will be low and you add a hop. Be careful with very short DNS lifetimes: they let you move traffic fast, but they add lookups.
+
+## How to use it, step by step
+
+1. **Measure where time goes:** DNS, connection set-up, server time, transfer.
+2. **Put static files behind a CDN** and set cache lifetimes: long for versioned files, short for pages.
+3. **Version file names** (for example `app.3f2a.js`), so you can cache for a year and still release changes.
+4. **Turn on connection reuse** and a modern protocol (HTTP/2 or HTTP/3).
+5. **Place your origin near most users,** or run several regions.
+6. **Choose a DNS lifetime:** long for stable services, short where you need fast failover.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| A CDN cuts latency and protects your origin from load | Costs money, and a stale copy can be served after a change |
+| Connection reuse removes whole round trips | Needs care with load balancers and idle timeouts |
+| DNS caching saves a lookup on repeat visits | Long lifetimes slow down failover |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "How do you serve users worldwide?" | CDN for static content, regional deployments for dynamic work, and the physical limit of distance |
+| "A file changed but users still see the old one." | Cache invalidation: versioned file names, purge APIs, shorter lifetimes for things that change |
+| "Push or pull CDN?" | Pull fetches on the first miss (simple, but the first user is slow). Push uploads ahead of time (good for big launches, more to manage) |
+| "What goes wrong with a short DNS lifetime?" | More lookups and more load on DNS, in return for faster failover. A balance |
+
+## Common mistakes
+
+- Putting a CDN in front of personalised pages with no plan for the cache key.
+- Forgetting that the first request to the CDN still reaches your origin.
+- Caching forever without a way to change the file.
+- Ignoring the handshakes, which are often most of the time for small requests.
+
+<Callout type="interview">
+  "For global users I would serve static assets from a CDN, so most requests are answered a short distance away. The dynamic API can sit in a few regions. The trade-off is staleness, so I would version file names and keep short lifetimes on anything that changes."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="A user far from your only data centre loads your site for the first time. Which change cuts the most time?"
+  options={[
+    "A faster database engine.",
+    "Serving content from a CDN edge close to the user.",
+    "Compressing the database backups.",
+    "Adding more application servers in the same data centre.",
+  ]}
+  answer={1}
+  explanation="Most of the delay is round trips over a long distance. An edge close to the user shortens every round trip, while the other options leave the distance unchanged."
+/>
+
+<Quiz
+  question="Why does reusing a connection (keep-alive) make later requests faster?"
+  options={[
+    "It avoids repeating the TCP and TLS handshakes.",
+    "It makes the server's code run faster.",
+    "It skips the database.",
+    "It compresses the response.",
+  ]}
+  answer={0}
+  explanation="The handshakes cost round trips. An open, secured connection lets the next request start immediately."
+/>

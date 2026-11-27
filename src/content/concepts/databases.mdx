@@ -1,0 +1,133 @@
+export const lesson = {
+  title: "Choosing a database, and indexing",
+  summary: "Match the database to the access pattern, and understand what an index buys and what it costs.",
+  level: "beginner",
+  order: 5,
+  minutes: 11,
+  prerequisites: [],
+};
+
+# Choosing a database, and indexing
+
+## In plain words
+
+A database is an organised filing room. Finding one paper with no system means opening every folder. An **index** is like the label tabs and index cards at the front: you jump straight to the right drawer. But every time you add a paper you must also update the cards, which takes extra work. Choosing a database is choosing which kind of filing room fits the way you look things up.
+
+**Key terms**
+
+- **Table and row:** a table holds many rows, like a spreadsheet.
+- **Query:** a question you ask the database.
+- **Index:** an extra structure that makes lookups on one column fast.
+- **Transaction:** a group of changes that all happen or none do.
+- **Schema:** the planned shape of the data.
+
+"Which database?" is rarely about which is best. It is about which one fits **how your data is read and written**. Start from the access patterns: what are the queries, how many, and what must be consistent?
+
+## Families and when they fit
+
+| Type | Good for | Trade-off |
+| --- | --- | --- |
+| **Relational (SQL)** | Structured data, joins, transactions, strong consistency | Scaling writes beyond one machine takes work (partitioning) |
+| **Key-value** | Very fast lookups by key: sessions, caches, counters | No rich queries |
+| **Document** | Data read and written as whole objects with a flexible shape | Joins across documents are awkward |
+| **Wide-column** | Huge write volumes, time series, known query shapes | You design tables around queries up front |
+| **Graph** | Relationships: friends of friends, recommendations | Less suited to bulk analytics |
+| **Search engine** | Full-text search and ranking | Not the source of truth; see the search lesson |
+| **Object store** | Large files: images, video, backups | Not for small, frequent updates |
+
+A practical default: start with a relational database, because it is flexible and well understood, and move specific workloads elsewhere when the numbers demand it. Many real systems use several stores, each for what it does best.
+
+## Indexes
+
+Without an index, finding rows that match a condition means reading every row: a **full scan**. An index is a separate structure, usually a **B-tree**, that lets the database jump straight to the matching rows. A B-tree is shallow and wide, so even a billion rows need only a handful of levels.
+
+An index is not free:
+
+- **Writes get slower.** Every insert or update must also update each index.
+- **It takes space** in memory and on disk.
+- **It helps only some queries.** A query that returns most of the table is faster as a scan, and the database knows to choose that.
+
+<IndexDemo />
+
+### Practical index advice
+
+- Index the columns you filter, join and sort on frequently.
+- In a **composite index** on two columns, order matters: it serves queries on the first column, or on both, but not on the second alone.
+- Check the query plan (`EXPLAIN`) rather than guessing.
+- Some stores use **LSM trees** instead of B-trees. They turn random writes into sequential ones, which favours write-heavy workloads, at the cost of extra work on reads.
+
+## When to use it, and when not to
+
+Pick the database from how you read and write:
+
+- **Relational (SQL)** for structured data with relationships and a need for transactions: orders, accounts, inventory.
+- **Key-value** for simple lookups at huge scale: sessions, counters, caches.
+- **Document** for objects that are read and written whole, with a flexible shape: profiles, catalogs.
+- **Wide-column** for very high write volumes and time series.
+- **Graph** for relationship-heavy queries, a **search engine** for text search, and an **object store** for files.
+
+Avoid SQL alone when you must write beyond one machine and have no partitioning plan. Avoid NoSQL when you need joins and multi-row transactions and have no reason to give them up.
+
+## How to use it, step by step
+
+1. **List your queries:** what is asked for, how often, and how fast.
+2. **Note the consistency needs:** can a read be slightly stale?
+3. **Pick the store that matches those access patterns.** If unsure, default to SQL.
+4. **Design the schema around the queries.**
+5. **Add indexes** for the filters and sorts you use, and check the query plan.
+6. **Plan for growth:** read replicas first, then partitioning.
+7. **Add a second kind of store** only when a workload clearly needs it.
+
+## Pros and cons
+
+| | Pros | Cons |
+| --- | --- | --- |
+| SQL | Joins, transactions, mature tools, flexible queries | Scaling writes needs partitioning, and the schema is fixed |
+| NoSQL | Scales out easily, flexible schema, high throughput | Weaker joins and transactions, and you design around your queries |
+| Indexes | Fast reads on the indexed column | Slower writes, extra storage, and they only help matching queries |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "SQL or NoSQL?" | Not a religion: access patterns, consistency and scale decide. Start with SQL unless the numbers say otherwise |
+| "How do you make this query fast?" | An index on the filter column, check the query plan, consider a composite index, and caching |
+| "Why not index everything?" | Writes slow down and space grows |
+| "What happens as data grows 100 times?" | Read replicas, partitioning, and archiving cold data |
+
+## Common mistakes
+
+- Choosing NoSQL because it sounds modern, then needing joins.
+- Missing an index on a column used in every query.
+- Over-indexing a write-heavy table.
+- Storing large files in the database.
+
+<Callout type="interview">
+  "I would start with a relational database for the core data, since I need transactions and joins. I would index the columns we filter on, add read replicas for read scale, and plan to partition by user id if writes outgrow one leader. Big blobs go to object storage."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="A query filters a 10-million-row table on a column that has no index. What does the database do?"
+  options={[
+    "Uses the primary key automatically.",
+    "Reads every row to find the matches (a full scan).",
+    "Fails with an error.",
+    "Builds an index on the fly and keeps it.",
+  ]}
+  answer={1}
+  explanation="Without an index there is no shortcut, so the database examines every row. That is slow on large tables."
+/>
+
+<Quiz
+  question="Why not simply index every column?"
+  options={[
+    "Databases do not allow it.",
+    "Indexes make reads slower.",
+    "Indexes only work on numbers.",
+    "Each index slows down writes and uses space, and many would never be used.",
+  ]}
+  answer={3}
+  explanation="Every insert and update has to maintain every index. Index only what your queries need."
+/>

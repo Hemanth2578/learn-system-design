@@ -1,0 +1,132 @@
+export const lesson = {
+  title: "Distributed transactions: 2PC and sagas",
+  summary: "Keep an operation that spans several services all-or-nothing, and understand the cost of each approach.",
+  level: "advanced",
+  order: 3,
+  minutes: 12,
+  prerequisites: ["concepts/consistency"],
+};
+
+# Distributed transactions: 2PC and sagas
+
+## In plain words
+
+You book a holiday package: a flight, a hotel and a car. If the car booking fails after the flight and hotel succeeded, you must undo the other two, or you are stuck paying for half a holiday. There are two ways to organise this. In the first, everyone says "I am ready" before anyone commits, and then all commit together (**two-phase commit**). In the second, each booking happens on its own, and each has a cancellation you can run if something later goes wrong (a **saga**).
+
+**Key terms**
+
+- **Atomicity:** all of the steps happen, or none do.
+- **Coordinator:** the party that runs a two-phase commit.
+- **Compensation:** an action that undoes an earlier step.
+- **Saga:** a series of local transactions, each with a compensation.
+- **Outbox:** saving an event in the same transaction as the data change, to publish it reliably.
+
+Placing an order might reserve stock in one service, charge a card in another and create a shipment in a third. If the card charge fails, the stock reservation must be undone. Inside one database a **transaction** gives you all-or-nothing. Across services there is no single database, so you need another way.
+
+## Two-phase commit (2PC)
+
+A **coordinator** drives all participants through two phases.
+
+1. **Prepare.** The coordinator asks each participant, "can you commit?" Each does the work, **locks** what it needs, and votes yes or no.
+2. **Commit or abort.** If **every** vote is yes, the coordinator tells everyone to commit. If any is no, it tells everyone to abort.
+
+This gives true atomicity, but with real costs:
+
+- **It blocks.** After voting yes, a participant must hold its locks until it hears the decision. If the coordinator crashes at that point, participants are stuck, unable to commit or abort on their own.
+- **It is slow.** Multiple round trips, with locks held across them, limit throughput.
+- **It couples availability.** Every participant must be up for the transaction to proceed.
+
+<TransactionDemo />
+
+Switch on the coordinator crash with all three yes votes and see the blocking problem.
+
+## Sagas
+
+A **saga** splits the operation into a sequence of **local transactions**, each committing on its own. Each step has a **compensating action** that semantically undoes it: release the stock, refund the card.
+
+If step 3 fails, the saga runs the compensations for steps 2 and 1, in reverse order.
+
+- **Orchestration:** a central coordinator tells each service what to do next, and handles failures.
+- **Choreography:** services react to each other's events, with no central controller. Simpler at first, harder to follow as it grows.
+
+Sagas trade strict atomicity for availability and scalability. Their costs:
+
+- **Intermediate states are visible.** Another user may briefly see stock reserved for an order that is about to be cancelled.
+- **Compensations must be designed and must be idempotent**, since they may be retried.
+- Some actions cannot be undone, such as sending an email, so order the steps to do those last.
+
+## Reliable messaging: the outbox pattern
+
+A common bug: update the database, then publish an event, and crash in between. The fix is the **transactional outbox**: write the event into an "outbox" table in the **same local transaction** as the data change, and have a separate process publish rows from the outbox. The event is published at least once, so consumers must tolerate duplicates.
+
+## Choosing
+
+Use 2PC when you must have strict atomicity across a few systems that are close together and highly available. Use sagas, with idempotent steps, for long-running business processes across services. When possible, design so that an operation touches **one** partition, which avoids the problem.
+
+## When to use it, and when not to
+
+Use two-phase commit when you need strict atomicity across a few systems that are close together, reliable and under your control, and short-lived transactions are acceptable. Use a saga for business processes that span services and can take a while, such as an order, where brief intermediate states are tolerable.
+
+Best of all, design so an operation touches **one** partition or service, and avoid the problem. Do not use distributed transactions where eventual consistency is fine.
+
+## How to use it, step by step (saga)
+
+1. **List the steps** and, for each, the compensation that undoes it.
+2. **Choose orchestration** (a central coordinator drives it) **or choreography** (services react to each other's events). Orchestration is easier to follow as it grows.
+3. **Make every step and every compensation idempotent,** since they will be retried.
+4. **Persist the saga's state,** so it survives a crash and can resume.
+5. **Order the steps** so irreversible ones, such as sending an email, come last.
+6. **Use the outbox pattern** so each local change and its event are saved together.
+7. **Handle timeouts and unknown outcomes** by checking status before retrying.
+8. **Monitor** sagas that get stuck, and give operators a way to intervene.
+
+## Pros and cons
+
+| | Pros | Cons |
+| --- | --- | --- |
+| Two-phase commit | True atomicity and isolation | Blocks if the coordinator fails, holds locks, slow, couples availability |
+| Saga | No long locks, scales, each service stays independent | Intermediate states are visible, compensations are hard, eventual consistency |
+| Outbox pattern | Reliable events without distributed transactions | Events can be delivered more than once |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "Two-phase commit or saga?" | 2PC for strict atomicity in a small, close, reliable group. Saga for long-running, cross-service work, accepting intermediate states |
+| "What if the coordinator crashes after prepare?" | Participants are blocked holding locks, the classic weakness of 2PC |
+| "What if a compensation fails?" | Retry it, since it is idempotent, then alert for manual repair. Design compensations to be able to succeed |
+| "How do you avoid the dual write problem?" | Write the event in the same transaction as the data (outbox), or read the database's change log |
+| "How do you stop others seeing half-done work?" | Mark records as pending, and use semantic locks or reservations |
+
+## Common mistakes
+
+- Compensations that are not idempotent.
+- Updating a database and then publishing an event as two separate steps.
+- Assuming a rollback is instant and always possible.
+- Holding locks across a slow network call in 2PC.
+- Putting an irreversible step early in a saga.
+
+<Callout type="interview">
+  "I would avoid a distributed transaction by keeping each order's data in one service. For the cross-service flow I would use an orchestrated saga: reserve stock, charge the card, create the shipment, with an idempotent compensation for each. Each service writes its event through an outbox, and I would put the irreversible step last."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="In two-phase commit, the coordinator crashes after all participants voted yes but before sending the decision. What state are the participants in?"
+  options={["Committed", "Blocked, holding locks while they wait", "Aborted", "Running a new election"]}
+  answer={1}
+  explanation="A participant that voted yes cannot unilaterally commit or abort, so it waits with its locks held. This is the blocking problem."
+/>
+
+<Quiz
+  question="A saga has three steps, and step 3 fails. What does the saga do?"
+  options={[
+    "Runs the compensating actions for steps 2 and 1, in reverse order.",
+    "Retries step 3 forever.",
+    "Leaves steps 1 and 2 as they are.",
+    "Rolls back the database log.",
+  ]}
+  answer={0}
+  explanation="Each step has already committed, so the saga undoes them with compensating actions, most recent first."
+/>

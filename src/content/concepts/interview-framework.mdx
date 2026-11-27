@@ -1,0 +1,140 @@
+export const lesson = {
+  title: "How to approach a system design interview",
+  summary: "A repeatable framework, and the back-of-envelope estimates that turn a vague prompt into numbers.",
+  level: "beginner",
+  order: 1,
+  minutes: 11,
+  prerequisites: [],
+};
+
+# How to approach a system design interview
+
+## In plain words
+
+Imagine an architect who is asked to "design a building". They do not start with door handles. They first ask who will use it, how many people, what it is for and what it costs, and only then draw walls. A system design interview works the same way. You get a vague one-line request, and your job is to turn it into a clear problem, estimate how big it is, and build a design that fits that size.
+
+**Key terms**
+
+- **Functional requirements:** what the system does, such as "upload a photo".
+- **Non-functional requirements:** how well it must do it: speed, uptime, correctness, cost.
+- **Scale:** how many users and requests the system must handle.
+- **Bottleneck:** the part that runs out of capacity first.
+- **Trade-off:** a choice where gaining one thing costs another.
+
+A system design question such as "design a photo sharing app" has no single right answer. The interviewer is watching **how you think**: do you pin down the problem, reason with numbers, and explain trade-offs? A framework keeps you from freezing or jumping straight into boxes and arrows.
+
+## A framework you can reuse
+
+| Step | What you do | Rough time in 45 minutes |
+| --- | --- | --- |
+| 1. Clarify | Ask what to build, for whom, and at what scale. Separate **functional** needs (what it does) from **non-functional** ones (latency, availability, consistency, cost) | 5 min |
+| 2. Estimate | Turn users and actions into requests per second, storage and bandwidth | 5 min |
+| 3. Interface and data | Sketch the main APIs and the core data model | 5 min |
+| 4. High-level design | Draw the main components and the path of a request | 10 min |
+| 5. Deep dive | Pick the hardest parts (the bottleneck, the hot path) and go deep | 15 min |
+| 6. Trade-offs | Name failure modes, alternatives, and what you would improve | 5 min |
+
+State your assumptions out loud. If the interviewer corrects one, that is a good sign: you are collaborating.
+
+## Back-of-envelope estimation
+
+Estimates do not need to be exact. They need to be **good to within a factor of two or three**, because they decide between very different designs: one database or a hundred, one server or a fleet.
+
+Handy numbers to remember:
+
+- There are about **86,400 seconds in a day**, close to 100,000. So 1 million events a day is about 12 per second.
+- Peak traffic is usually **2 to 5 times** the average.
+- One typical app server handles somewhere around a thousand simple requests per second.
+- Storage adds up as `writes per day x size x 365 x years`.
+
+<EstimatorDemo />
+
+Try the numbers for a service you know. Notice how quickly storage dominates when items are large, and how read share drives how many servers you need.
+
+## Orders of magnitude for latency
+
+These are rough figures, enough to compare options rather than to quote.
+
+| Operation | About |
+| --- | --- |
+| Read from memory | 100 nanoseconds |
+| Read from an SSD | 100 microseconds |
+| Round trip inside a data centre | 0.5 milliseconds |
+| Round trip between continents | 100 to 150 milliseconds |
+
+Memory is thousands of times faster than a cross-continent request, which is why caches and CDNs matter so much.
+
+## Habits that score well
+
+- Start simple, then scale the design only where your numbers say it is needed.
+- Tie every component to a requirement. If you add a cache, say which read pattern justifies it.
+- Talk about failure: what happens when this box dies?
+- Finish by naming one thing you would do next.
+
+## When to use it, and when not to
+
+Use this framework for any open-ended design question, in an interview or at work when writing a design document. It protects you from the two most common failures: freezing at the blank whiteboard, and building the wrong thing very well.
+
+Do not follow it rigidly. If the interviewer jumps to a specific part ("tell me how you would store the feeds"), go there. Do not spend twenty minutes on estimation, or force every step onto a problem that does not need it.
+
+## How to use it, step by step
+
+1. **Restate the problem** in your own words, to confirm you understood it.
+2. **Pin down the features.** List three to five core features and say which you will leave out. Scope is a decision, and stating it shows judgement.
+3. **Ask for non-functional numbers:** users, requests, latency target, availability, and whether slightly stale data is acceptable.
+4. **Estimate** rates, storage and bandwidth, as in the estimator above.
+5. **Sketch the interface:** the two or three most important API calls, and the main data you store.
+6. **Draw the simplest design that works.** Start with one of everything.
+7. **Find the bottleneck with your numbers,** then fix it: add a cache, partition, add a queue.
+8. **Deep dive** into the hardest part, or the part the interviewer cares about.
+9. **Discuss failures and trade-offs,** then summarise.
+
+## Pros and cons of using a framework
+
+| Pros | Cons |
+| --- | --- |
+| Gives you a place to start, and a way to recover if you get stuck | Can sound scripted if you recite it |
+| Makes sure you cover requirements, scale and failure | Easy to overspend time in the early steps |
+| Shows structured thinking, which is what is scored | Some problems need a different emphasis |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "Why did you ask about scale first?" | The numbers decide the architecture: a few requests per second fit on one server, a million do not |
+| "The interviewer will not give numbers. Now what?" | State reasonable assumptions out loud, write them down, and continue. Offer to revisit them |
+| "You have ten minutes left. What do you cut?" | Cut detail on secondary features. Keep the bottleneck, one failure scenario and the summary |
+| "How do you pick what to deep dive?" | The riskiest or most scale-sensitive part, or wherever the interviewer shows interest |
+
+## Common mistakes
+
+- Naming technologies (Kafka, Redis) before showing the problem they solve.
+- Skipping numbers, so no choice can be justified.
+- Designing for a billion users when the prompt describes a small product.
+- Thinking silently. The interviewer can only score what you say.
+- Never mentioning failure, cost or what you would do next.
+
+<Callout type="interview">
+  A good opening: "Before I design anything, I want to confirm the scope and the scale. Let me list what I think the core features are, then ask a few questions about users, traffic and latency. Where we do not have numbers, I will make assumptions and say them out loud so you can correct me."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="A service gets 1 million requests per day. About how many per second is that on average?"
+  options={["1 per second", "12 per second", "120 per second", "1,200 per second"]}
+  answer={1}
+  explanation="There are about 86,400 seconds in a day, and 1,000,000 / 86,400 is about 11.6, so roughly 12 per second."
+/>
+
+<Quiz
+  question="What is the best first step when given a design prompt?"
+  options={[
+    "Draw the database schema.",
+    "Ask clarifying questions about requirements and scale.",
+    "Choose between SQL and NoSQL.",
+    "Calculate how much storage is needed.",
+  ]}
+  answer={1}
+  explanation="Everything else depends on what the system must do and how big it is. Clarifying first prevents designing the wrong thing."
+/>

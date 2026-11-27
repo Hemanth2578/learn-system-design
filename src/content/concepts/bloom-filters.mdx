@@ -1,0 +1,124 @@
+export const lesson = {
+  title: "Bloom filters and probabilistic structures",
+  summary: "Answer 'have I seen this?' in tiny space, accepting a small, tunable chance of a wrong yes.",
+  level: "intermediate",
+  order: 11,
+  minutes: 10,
+  prerequisites: ["concepts/caching"],
+};
+
+# Bloom filters and probabilistic structures
+
+## In plain words
+
+Imagine a quick glance at the guest list at the door. A very small checklist can tell you "this person is definitely not on the list", or "they might be". It never wrongly turns away someone who is on it, but it will sometimes wave through a stranger, who is then caught at the proper desk. A Bloom filter is that quick checklist. It uses very little memory, in return for occasionally saying "maybe" when the real answer is "no".
+
+**Key terms**
+
+- **False positive:** the filter says "maybe present" for something never added.
+- **False negative:** the filter says "absent" for something added. A Bloom filter never does this.
+- **Bit array and hash functions:** the filter is a row of bits, set by several hashes of each item.
+- **Sketch:** a small summary that gives an approximate answer.
+
+Sometimes you only need to ask: *is this item in the set?* Storing every item can cost gigabytes. A **Bloom filter** answers in a few bits per item, by allowing a small chance of being wrong in one direction.
+
+## How it works
+
+The filter is an array of bits, all zero at first, plus k hash functions.
+
+- **Add** an item: hash it k ways, and set those k bits to 1.
+- **Check** an item: hash it the same k ways. If **any** of those bits is 0, the item was **definitely never added**. If **all** are 1, it was **probably** added.
+
+The "probably" exists because other items may have set those same bits. That is a **false positive**. There are **no false negatives**: an added item can never be reported absent.
+
+<BloomDemo />
+
+## Tuning it
+
+The false positive rate depends on three things: bits (m), items added (n), and hash functions (k).
+
+- More bits per item means fewer false positives.
+- There is a best k for a given ratio, about (m / n) times 0.69. Too few hashes distinguish items poorly. Too many fill the array.
+- If you add more items than you planned for, the filter fills up and the rate climbs.
+
+Plan for the item count in advance, because a standard Bloom filter cannot be resized or have items removed (a **counting Bloom filter** supports removal at the cost of more space).
+
+## Where they appear in real systems
+
+- **Databases built on LSM trees** keep a filter per file to skip files that cannot contain a key, saving disk reads.
+- **Caches** use one to avoid looking up keys that definitely do not exist, which stops attackers from bypassing the cache with random keys.
+- **Web crawlers** check whether a URL has been seen without storing them all.
+- **Browsers and services** check a key against a blocklist locally before asking a server.
+
+The pattern is the same: a cheap "definitely not" answer saves an expensive lookup, and the occasional wrong "maybe" just means doing the lookup you would have done anyway.
+
+## Related ideas
+
+- **HyperLogLog** estimates the number of distinct items in a stream using a few kilobytes.
+- **Count-min sketch** estimates how often each item occurs, useful for finding the most frequent items.
+
+## When to use it, and when not to
+
+Use a Bloom filter to avoid an expensive lookup for something that is usually absent: skipping disk files that cannot hold a key, stopping a flood of lookups for keys that do not exist, remembering URLs already seen, or checking a local blocklist.
+
+Do not use one when a false positive cannot be corrected by a follow-up check, when you need to list or delete items, or when the set is small enough that an ordinary hash set is fine.
+
+## How to use it, step by step
+
+1. **Estimate the number of items** (n) and choose an acceptable false positive rate.
+2. **Size it:** about 10 bits per item gives roughly a 1% false positive rate, and the number of hash functions is about the bits per item times 0.7.
+3. **Build it** by adding every item.
+4. **Check the filter first,** and only do the real lookup when it says "maybe".
+5. **Watch how full it gets,** and rebuild it larger if the item count grows past the plan.
+6. **For deletions,** use a counting or cuckoo variant, at the cost of more space.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Tiny memory for membership checks | Occasional false positives |
+| Very fast, constant-time operations | Cannot list items or normally remove them |
+| Never a false negative | Must be sized for the item count in advance |
+| Saves expensive disk or network lookups | One more component to maintain |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "What does a false positive cost you?" | One unnecessary real lookup. If that is cheap, the trade is excellent |
+| "Why not a hash set?" | A set stores every item, which is far larger at this scale. The filter trades accuracy for space |
+| "How do you remove an item?" | A standard filter cannot. Use a counting variant, or rebuild periodically |
+| "How would you stop cache penetration?" | Check a Bloom filter of existing keys before hitting the database for a missing key |
+| "Bloom filter or HyperLogLog?" | Bloom answers "is it present". HyperLogLog estimates how many distinct items |
+
+## Common mistakes
+
+- Sizing it too small, so the false positive rate rises.
+- Treating "maybe present" as "present".
+- Using it where wrong answers are unacceptable with no follow-up check.
+- Never rebuilding as data grows.
+
+<Callout type="interview">
+  "Before each disk read in the storage engine I would check a per-file Bloom filter. A 'no' skips the file for certain, and a rare false positive costs one wasted read. About ten bits per key gives roughly a one percent false positive rate, which is a big saving in memory and reads."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="A Bloom filter says an item is NOT present. What does that mean?"
+  options={[
+    "It might be present.",
+    "It is definitely not present.",
+    "It was removed recently.",
+    "The filter is full.",
+  ]}
+  answer={1}
+  explanation="Any zero bit proves the item was never added. Bloom filters have no false negatives."
+/>
+
+<Quiz
+  question="You keep adding items to a Bloom filter far beyond the size it was designed for. What happens to the false positive rate?"
+  options={["It rises, because more bits become 1.", "It falls.", "It stays the same.", "It becomes zero."]}
+  answer={0}
+  explanation="As the array fills with ones, more unrelated items happen to match, so wrong yes answers become common."
+/>

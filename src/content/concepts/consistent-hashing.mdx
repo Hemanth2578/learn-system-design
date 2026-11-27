@@ -1,0 +1,112 @@
+export const lesson = {
+  title: "Consistent hashing",
+  summary: "Spread keys over changing sets of servers while moving as little data as possible.",
+  level: "intermediate",
+  order: 4,
+  minutes: 10,
+  prerequisites: ["concepts/partitioning"],
+};
+
+# Consistent hashing
+
+## In plain words
+
+Picture guests seated around a round table, with waiters standing between them. Each waiter looks after the guests clockwise from them until the next waiter. If a waiter goes home, only their guests are handed to the next waiter. If a new waiter arrives, they take over a few guests from one neighbour. Nobody else is disturbed. Consistent hashing gives data the same property: adding or removing a machine moves only a small slice.
+
+**Key terms**
+
+- **Hash ring:** the circle of hash values that machines and keys are placed on.
+- **Virtual node:** one machine placed on the ring many times.
+- **Rebalancing:** moving the keys whose owner changed.
+- **Replication factor:** how many machines hold each key.
+
+The partitioning lesson warned that `hash(key) mod N` is a trap. When N changes, almost every key maps to a different place, so almost all the data has to move, or all the cache entries are lost at once. **Consistent hashing** fixes this.
+
+## The idea
+
+Picture a circle of hash values. Each server is placed at one or more points on the circle. To find where a key lives, hash the key to a point on the circle and walk **clockwise** to the first server you meet.
+
+When a server joins, it takes over only the keys between itself and the previous server. When one leaves, only its keys move, to its neighbour. On average, adding the Nth server moves about **1/N of the keys**, instead of nearly all of them.
+
+## Virtual nodes
+
+With one point per server, the arcs between servers are random lengths, so some servers own far more of the circle than others. The fix is **virtual nodes**: place each server on the circle many times under different names. Its share becomes the sum of many small, random arcs, which averages out.
+
+Virtual nodes have a second benefit. A server with more capacity can be given more of them, and when a server fails its load spreads over many others instead of dumping onto one neighbour.
+
+<RingDemo />
+
+Compare the three settings of virtual nodes, then look at how many keys move when a node joins, against hash mod N.
+
+## Where it is used
+
+- **Distributed caches:** adding a cache server should not flush the whole cache.
+- **Dynamo-style databases:** data is placed on the ring, and each key is also copied to the next few servers for replication.
+- **Load balancing with stickiness**, and CDNs choosing which cache holds an object.
+
+## When to use it, and when not to
+
+Use it when machines join and leave often, and moving most of your data each time would be unacceptable: distributed caches, partitioned stores in the Dynamo style, load balancing that keeps a client on one server, and CDNs choosing which cache holds an object.
+
+Skip it when the cluster is small and fixed, where `hash mod N` is simpler. It is also a poor fit when you need range queries, because hashing scatters neighbouring keys.
+
+## How to use it, step by step
+
+1. **Choose a stable hash function** with a good spread.
+2. **Place each machine on the ring many times** (often 100 to 256 virtual nodes).
+3. **Look up a key** by hashing it and finding the next virtual node clockwise, using a sorted list and binary search.
+4. **Replicate** by also storing the key on the next few **distinct** machines on the ring.
+5. **On a join or leave,** move only the affected ranges.
+6. **Give bigger machines more virtual nodes.**
+7. **Share the ring layout** with clients or coordinators, and monitor for skew.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Adding or removing a node moves only about 1/N of the keys | More complex than `hash mod N` |
+| Load is even with enough virtual nodes | Few virtual nodes give uneven load |
+| Supports uneven machines through weights | Hash placement loses key ordering, so no range scans |
+| Fits elastic, self-managing clusters | Does not fix a single hot key |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "Why not `hash mod N`?" | Changing N remaps nearly every key, so a cache is flushed or most data moves |
+| "How many virtual nodes?" | Enough to even out load, often 100 to 256 per machine, balanced against the size of the ring metadata |
+| "One machine is twice as big." | Give it twice the virtual nodes |
+| "A single key is extremely hot." | Consistent hashing does not help. Cache it or split it into sub-keys |
+| "How do clients find the right node?" | Client-side ring, a coordinator, or gossip to share membership |
+
+## Common mistakes
+
+- Too few virtual nodes, giving lumpy load.
+- Replicas that land on the same physical machine.
+- Ignoring the cost of moving data, or of a cold cache on the new node.
+- Believing it solves hot keys.
+
+<Callout type="interview">
+  "For the cache cluster I would use consistent hashing with around 150 virtual nodes per server, so adding a server moves roughly one in N keys instead of nearly all of them. Bigger servers get more virtual nodes. A very hot key needs its own handling, because hashing cannot split a single key."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="A consistent hash ring has 4 servers, and a 5th joins. Roughly what share of keys move?"
+  options={["Nearly all of them", "About one in five", "Exactly half", "None"]}
+  answer={1}
+  explanation="The new server takes its share of the ring, about 1/5 of the keys. With hash mod N, going from 4 to 5 servers moves most keys."
+/>
+
+<Quiz
+  question="What do virtual nodes accomplish?"
+  options={[
+    "They even out how much of the ring each server owns.",
+    "They remove the need for hashing.",
+    "They make lookups skip the ring.",
+    "They guarantee no server ever fails.",
+  ]}
+  answer={0}
+  explanation="Placing each server at many points averages out the random gaps, so the load is more even and a failure spreads across many servers."
+/>

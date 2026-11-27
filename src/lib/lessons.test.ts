@@ -9,6 +9,8 @@ import {
   trackProgress,
   unmetPrerequisites,
   validateCatalog,
+  groupByLevel,
+  type Level,
   type LessonSummary,
   type Track,
 } from "./lessons";
@@ -18,12 +20,14 @@ const lesson = (
   slug: string,
   order: number,
   prerequisites: string[] = [],
+  level: Level = "beginner",
 ): LessonSummary => ({
   id: lessonId(track, slug),
   track,
   slug,
   title: slug,
   summary: `About ${slug}`,
+  level,
   order,
   minutes: 5,
   prerequisites,
@@ -37,15 +41,15 @@ const catalog = [
 
 describe("makeSummary", () => {
   it("builds a summary and defaults prerequisites to empty", () => {
-    const s = makeSummary("concepts", "scaling", { title: "Scaling", summary: "Grow", order: 1, minutes: 8 });
-    expect(s).toMatchObject({ id: "concepts/scaling", track: "concepts", slug: "scaling", prerequisites: [] });
+    const s = makeSummary("concepts", "scaling", { title: "Scaling", summary: "Grow", level: "beginner", order: 1, minutes: 8 });
+    expect(s).toMatchObject({ id: "concepts/scaling", track: "concepts", slug: "scaling", level: "beginner", prerequisites: [] });
   });
 
   it("throws a message naming the lesson and field when metadata is invalid", () => {
-    expect(() => makeSummary("concepts", "bad", { title: "", summary: "x", order: 1, minutes: 5 })).toThrow(
-      /concepts\/bad[\s\S]*title/,
-    );
-    expect(() => makeSummary("concepts", "bad", { title: "T", summary: "x", order: 0, minutes: 5 })).toThrow(/order/);
+    const ok = { title: "T", summary: "x", level: "beginner", order: 1, minutes: 5 };
+    expect(() => makeSummary("concepts", "bad", { ...ok, title: "" })).toThrow(/concepts\/bad[\s\S]*title/);
+    expect(() => makeSummary("concepts", "bad", { ...ok, order: 0 })).toThrow(/order/);
+    expect(() => makeSummary("concepts", "bad", { ...ok, level: "expert" })).toThrow(/level/);
     expect(() => makeSummary("concepts", "bad", null)).toThrow(/concepts\/bad/);
   });
 });
@@ -53,6 +57,23 @@ describe("makeSummary", () => {
 describe("ordering", () => {
   it("sorts by track, then order", () => {
     expect(sortLessons(catalog).map((l) => l.id)).toEqual(["concepts/scaling", "concepts/caching", "case-studies/feed"]);
+  });
+
+  it("reads beginner lessons before advanced ones, whatever their order numbers", () => {
+    const mixed = [
+      lesson("concepts", "deep", 1, [], "advanced"),
+      lesson("concepts", "basics", 9, [], "beginner"),
+      lesson("concepts", "middle", 5, [], "intermediate"),
+    ];
+    expect(sortLessons(mixed).map((l) => l.slug)).toEqual(["basics", "middle", "deep"]);
+    expect(neighbours(mixed, "concepts/basics").next?.slug).toBe("middle");
+  });
+
+  it("groups lessons by level", () => {
+    const grouped = groupByLevel([lesson("concepts", "a", 1), lesson("concepts", "b", 1, [], "advanced")]);
+    expect(grouped.beginner.map((l) => l.slug)).toEqual(["a"]);
+    expect(grouped.intermediate).toEqual([]);
+    expect(grouped.advanced.map((l) => l.slug)).toEqual(["b"]);
   });
 
   it("does not mutate its input", () => {
@@ -106,6 +127,10 @@ describe("validateCatalog", () => {
     const problems = validateCatalog([lesson("concepts", "a", 1), lesson("concepts", "a", 2), lesson("concepts", "b", 2)]);
     expect(problems.join("\n")).toMatch(/duplicate id concepts\/a/i);
     expect(problems.join("\n")).toMatch(/same order/i);
+  });
+
+  it("allows the same order number in different levels", () => {
+    expect(validateCatalog([lesson("concepts", "a", 1), lesson("concepts", "b", 1, [], "advanced")])).toEqual([]);
   });
 
   it("reports unknown and self prerequisites", () => {

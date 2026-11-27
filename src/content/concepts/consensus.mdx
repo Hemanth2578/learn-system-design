@@ -1,0 +1,131 @@
+export const lesson = {
+  title: "Consensus and leader election",
+  summary: "How a group of machines agrees on one answer, such as who is the leader, even when some fail or cannot talk.",
+  level: "advanced",
+  order: 2,
+  minutes: 12,
+  prerequisites: ["concepts/replication", "concepts/consistency"],
+};
+
+# Consensus and leader election
+
+## In plain words
+
+A committee needs to choose a chair. Members vote, and someone becomes chair only with a **majority**. If a storm splits the committee into two rooms that cannot hear each other, only the room holding a majority may choose. The smaller room must wait. So there can never be two chairs at once. Consensus is how a group of machines agrees on one decision, such as "who is the leader", even when some of them crash or cannot talk.
+
+**Key terms**
+
+- **Quorum:** a majority of the cluster.
+- **Leader election:** choosing one node to coordinate.
+- **Term:** a numbered period with at most one leader.
+- **Log replication:** copying the leader's ordered record of decisions to followers.
+- **Split brain:** two nodes both believing they lead.
+
+The replication lesson ended with a problem: when the leader dies, who takes over, and how do we stop **two** machines both believing they lead (split brain)? **Consensus** is the family of protocols that answer this. A group of nodes agree on a single value, here "who is the leader" or "what is the next entry in the log", and the agreement survives failures.
+
+## The core idea: majorities
+
+Consensus protocols such as **Raft** and **Paxos** rely on **quorums**: a decision counts only if a strict **majority** of the cluster agrees. Any two majorities overlap in at least one node, so two conflicting decisions can never both get a majority. That overlap is what prevents split brain.
+
+| Cluster size | Majority needed | Crashes tolerated |
+| --- | --- | --- |
+| 3 | 2 | 1 |
+| 4 | 3 | 1 |
+| 5 | 3 | 2 |
+| 7 | 4 | 3 |
+
+Notice that 4 nodes tolerate no more failures than 3. That is why clusters usually have an **odd** number of nodes, commonly 3 or 5.
+
+## Leader election in Raft, in outline
+
+- Time is divided into **terms**. Each term has at most one leader.
+- A follower that hears nothing from a leader for a **randomised timeout** becomes a **candidate**, increases the term, and asks the others for votes.
+- A node votes once per term. A candidate that gets a **majority** of votes becomes leader and starts sending heartbeats.
+- If several candidates split the votes, nobody wins, and they try again after new random timeouts. Randomisation makes repeated ties unlikely.
+- The leader replicates each log entry to followers and treats it as committed once a majority has it.
+
+<ElectionDemo />
+
+Crash nodes until the cluster has no majority, then split the network. Only a group holding a majority of the **whole** cluster can elect a leader: the minority side stops making progress instead of diverging. That is the price of consistency during a partition.
+
+## Where it is used
+
+You rarely implement consensus yourself. You rely on systems built on it: coordination services such as etcd (Raft) and ZooKeeper (a similar protocol), and many databases use it to elect leaders and replicate their logs. Typical uses are leader election, configuration, service discovery and locks.
+
+## Costs
+
+- Every write needs a majority round trip, so consensus is slower than a single node, and slower still across regions.
+- It does not scale writes: one leader handles them. Large systems run many small consensus groups, one per partition.
+
+## When to use it, and when not to
+
+Use consensus, through a service that already provides it, for leader election, cluster configuration, service discovery, and any small piece of metadata that everyone must agree on at the same moment.
+
+Do not put all your data through consensus: every write needs a majority round trip and goes through one leader, so it is slow and does not scale writes. Do not write your own implementation: the edge cases are subtle, and mature systems already exist.
+
+## How to use it, step by step
+
+1. **Use an existing coordination service or a database built on consensus.**
+2. **Run three or five nodes,** an odd number, spread across failure domains.
+3. **Keep the data small:** metadata and coordination, not bulk records.
+4. **Make clients handle leader changes:** follow redirects, and retry safely.
+5. **Set timeouts to suit your network latency,** so a slow link does not trigger needless elections.
+6. **Monitor** leader changes, commit latency and disk health.
+7. **Change membership carefully,** one node at a time.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Safe agreement despite crashes and partitions | Every write waits for a majority |
+| Prevents split brain | One leader, so writes do not scale |
+| Foundation for locks, leader election and metadata | Unavailable on the side without a majority |
+| Mature implementations exist | Cross-region clusters are slow |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "Why an odd number of nodes?" | A fourth node tolerates no more failures than three, so it adds cost without benefit |
+| "Three or five?" | Five tolerates two failures but each write waits for more nodes. Three is cheaper and often enough |
+| "What happens in a network partition?" | The side with a majority continues. The minority stalls rather than diverge |
+| "Can consensus scale writes?" | Not within one group. Large systems run many small groups, one per partition |
+| "Consensus across regions?" | Possible, but every write pays the inter-region round trip. Often better to keep a group within a region |
+
+## Common mistakes
+
+- An even number of nodes.
+- All nodes in one zone, so one outage loses the majority.
+- Storing large volumes of data in the coordination service.
+- Timeouts so short that nodes keep triggering elections.
+- Writing a custom protocol instead of using a tested one.
+
+<Callout type="interview">
+  "For leader election and cluster metadata I would use a five-node Raft-based service across three zones, which tolerates two failures. The bulk data does not go through it: each partition has its own leader, elected through that service. A minority partition stops accepting writes, which is the price of avoiding split brain."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="A 5-node cluster is split by a network failure into groups of 2 and 3 nodes. What happens?"
+  options={[
+    "Both groups elect a leader.",
+    "The group of 3 can elect a leader and continue, while the group of 2 cannot.",
+    "Neither group can do anything.",
+    "The group of 2 wins because it has fewer nodes.",
+  ]}
+  answer={1}
+  explanation="A majority of 5 is 3. Only the group of 3 can reach it, so only that side can elect a leader. The two nodes wait."
+/>
+
+<Quiz
+  question="Why do consensus clusters usually have an odd number of nodes?"
+  options={[
+    "Odd numbers are faster.",
+    "Even numbers cannot vote.",
+    "Leaders must be odd-numbered.",
+    "An extra node in an even-sized cluster adds cost but tolerates no more failures.",
+  ]}
+  answer={3}
+  explanation="4 nodes need 3 for a majority and tolerate 1 failure, just like 3 nodes. The fourth node adds no fault tolerance."
+/>

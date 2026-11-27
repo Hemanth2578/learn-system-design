@@ -1,12 +1,26 @@
 export const lesson = {
   title: "Consistency and transactions",
   summary: "What readers are promised when data is replicated, how quorums work, and what transactions protect against.",
-  order: 5,
-  minutes: 8,
+  level: "advanced",
+  order: 1,
+  minutes: 12,
   prerequisites: ["concepts/replication"],
 };
 
 # Consistency and transactions
+
+## In plain words
+
+Imagine a shared shopping list kept on three phones. You add "milk" on one. How soon must the other two show it? "Instantly, everywhere" is expensive, because the phones must talk before they answer. "Eventually" is cheap and fast, but someone may buy milk twice. A **consistency model** is the promise about what readers see when data lives in several places. A **transaction** is the promise that a group of changes happens completely or not at all.
+
+**Key terms**
+
+- **Eventual consistency:** copies agree if you wait long enough.
+- **Linearizable (strong) consistency:** it behaves as if there is only one copy.
+- **Quorum:** a number of replicas that must agree, so reads and writes overlap.
+- **ACID:** atomicity, consistency, isolation, durability.
+- **Isolation level:** how much concurrent transactions can interfere.
+- **Anomaly:** a wrong result caused by concurrency, such as a lost update.
 
 Once data lives on several machines, two questions appear: what is a reader allowed to see, and what happens when several operations touch the same data at once?
 
@@ -47,6 +61,52 @@ Isolation is the subtle one. Weaker levels allow anomalies:
 | Write skew | Two on-call doctors each check that someone else is on call, and both go off call |
 
 Serializable isolation prevents all of them, at a performance cost. Many databases default to a weaker level, so know which one yours uses.
+
+## When to use it, and when not to
+
+Decide per kind of data. Use strong consistency where being wrong costs real money or trust: payments, stock counts, unique names, seat reservations. Use eventual consistency where a short delay is harmless: feeds, likes, view counts, search indexes and caches. Use read-your-writes where a user must see their own change at once, such as a profile edit.
+
+Do not make everything strongly consistent: it costs latency and availability. Do not make money eventually consistent because it was easier.
+
+## How to use it, step by step
+
+1. **For each type of data,** write down the guarantee it needs, and what a stale read would cost.
+2. **Choose the mechanism:** leader reads, quorum reads and writes, or a serializable transaction.
+3. **Keep strong data small** and in one partition where possible.
+4. **Hide staleness in the interface,** for example by showing the user's own change straight away.
+5. **For transactions,** keep them short, choose an isolation level on purpose, and retry on conflict.
+6. **Avoid transactions across partitions** by choosing partition keys that keep related data together.
+7. **Test with failures:** replica lag, a network partition, concurrent writers.
+
+## Pros and cons
+
+| | Pros | Cons |
+| --- | --- | --- |
+| Strong consistency | Simple to reason about, no anomalies | Higher latency, less available during partitions |
+| Eventual consistency | Fast, available, scales out | Stale reads, conflicts, harder to reason about |
+| Serializable transactions | Prevents all concurrency anomalies | Slower, more aborts and contention |
+| Weaker isolation | Faster | Lost updates and write skew unless you guard against them |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "Explain CAP." | During a network partition you must choose between consistency and availability. Without a partition you still trade latency for consistency |
+| "How do you give a user read-your-writes?" | Read from the leader shortly after a write, or track the version the user wrote and read from a replica at least that new |
+| "What quorum settings?" | R plus W greater than N for fresh reads, and the latency and failure cost of larger quorums |
+| "How do you avoid overselling stock?" | An atomic conditional update, or optimistic locking with a version number, in a transactional store |
+| "Serializable or snapshot isolation?" | Snapshot avoids many anomalies but still allows write skew. Serializable removes them at a cost |
+
+## Common mistakes
+
+- Assuming a read replica is as fresh as the leader.
+- Using the default isolation level without knowing which anomalies it allows.
+- Long transactions that hold locks and hurt throughput.
+- Expecting ordering across partitions that is not guaranteed.
+
+<Callout type="interview">
+  "I would make the inventory and payment path strongly consistent, in a transactional store with conditional updates, and keep that data small. The feed and counters can be eventually consistent. For a user's own edits I would give read-your-writes by reading from the leader briefly after a write."
+</Callout>
 
 ## Check your understanding
 

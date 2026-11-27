@@ -1,0 +1,98 @@
+export const lesson = {
+  title: "Design a video streaming service",
+  summary: "Upload, convert and deliver video to millions of viewers at once, where bandwidth and the CDN are the whole design.",
+  level: "advanced",
+  order: 2,
+  minutes: 11,
+  prerequisites: ["concepts/request-path", "concepts/queues", "concepts/partitioning"],
+};
+
+# Design a video streaming service
+
+Video is the heaviest traffic on the internet. A streaming service has to accept uploads of large files, turn each into versions that play on any device and connection, and then deliver them to millions of people at the same moment. The delivery side is not mainly a server problem. It is a **bandwidth and distribution** problem.
+
+## Requirements
+
+**Functional**
+
+- Users upload videos.
+- Users watch videos on phones, browsers and TVs, with quality adapting to their connection.
+- Videos can be searched and recommended (out of scope here, but they use the metadata store).
+
+**Non-functional**
+
+- **Fast start.** Playback should begin within a couple of seconds.
+- **Smooth playback.** Few interruptions, even on a poor connection.
+- **Global scale.** Viewers are everywhere, and so are the spikes when something goes viral.
+- **Durable.** An uploaded video must never be lost.
+
+## Back-of-envelope estimate
+
+Assume 5 million people watching at the same moment at peak.
+
+| Quantity | Calculation | Result |
+| --- | --- | --- |
+| Bandwidth at peak | 5,000,000 viewers x about 3 megabits per second | about 15 terabits per second |
+| Segment requests | One 4-second segment at a time, so 1.25 requests per viewer per second | about 1 million per second |
+| New uploads | 100,000 videos a day at about 300 MB | 30 TB of originals a day |
+| Stored after conversion | Several versions of each video, roughly doubling it | about 60 TB a day, 22 PB a year |
+
+No single data centre can send 15 terabits per second. The first conclusion is that **almost all of that traffic must be served from a CDN close to viewers**, and the origin sees only the small fraction the CDN does not already have.
+
+## Shaping the design
+
+### The upload and conversion pipeline
+
+1. **Upload in chunks, straight to object storage.** Large files are uploaded in pieces that can resume after a failure, directly to [object storage](/learn/concepts/databases), without passing through application servers.
+2. **Queue a conversion job.** Converting a video (transcoding) into several resolutions and bitrates takes minutes of CPU. The upload completes, and a message goes onto a [queue](/learn/concepts/queues). Nobody waits for it.
+3. **Convert in parallel.** Split the video into pieces, and let many workers convert pieces and renditions at once. Workers write the results back to storage.
+4. **Store metadata separately.** A database holds titles, owners and which renditions exist.
+
+### The delivery path
+
+1. **Cut videos into short segments**, a few seconds each, with a manifest listing the segments and their qualities. This is what streaming protocols such as HLS and DASH do.
+2. **Adaptive bitrate.** The player measures its own speed and picks the quality of each next segment, switching smoothly. Short segments make quick switching possible.
+3. **Serve segments from the CDN.** Segments are static, identical for every viewer and read far more than written, which is the best case for caching. See [how a request travels](/learn/concepts/request-path).
+4. **Protect the origin.** Misses go to a small number of origin servers backed by partitioned object storage. A very high hit ratio still leaves a large absolute number of misses at this scale, so the origin must be sized for them.
+
+## What the checker looks at
+
+It sends a million segment requests per second at 99.9% reads. It checks that nothing is overloaded, that a CDN, object storage and a conversion queue are present, that conversion keeps up, that storage is partitioned, and that losing an origin server is survivable.
+
+<Callout type="note">
+  The simulator counts requests, not bits. It cannot show the 15 terabits per second, so reason about bandwidth in the design discussion, and use the simulator to check request capacity and the origin.
+</Callout>
+
+<StudyLink id="video-streaming">Design it on the canvas</StudyLink>
+
+## Trade-offs to think about afterwards
+
+- A new video goes viral within minutes. It is in no CDN cache yet. What does the origin see, and how do you protect it?
+- Which videos do you keep in the expensive fast storage, and which in cheap cold storage?
+- Egress bandwidth is often the largest cost. How would you reduce it?
+
+## Check your understanding
+
+<Quiz
+  question="Why is video cut into short segments, rather than served as one long file?"
+  options={[
+    "Short files are always smaller in total.",
+    "Players can switch quality between segments, start sooner, and the CDN can cache each segment.",
+    "Browsers cannot download large files.",
+    "It removes the need for a CDN.",
+  ]}
+  answer={1}
+  explanation="Segments let the player adapt to changing bandwidth, begin playback after the first one arrives, and let the CDN cache and reuse each piece independently."
+/>
+
+<Quiz
+  question="Why is transcoding done through a queue rather than during the upload request?"
+  options={[
+    "Because uploads are always small.",
+    "Queues compress video.",
+    "It takes minutes of computation, so the upload should finish immediately and workers should convert it in the background.",
+    "Transcoding cannot run on servers.",
+  ]}
+  answer={2}
+  explanation="A user should not wait minutes for an upload to return. A queue lets the conversion run asynchronously, in parallel, and at a pace the workers can sustain."
+/>

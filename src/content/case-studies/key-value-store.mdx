@@ -1,0 +1,109 @@
+export const lesson = {
+  title: "Design a distributed key-value store",
+  summary: "Build a store that scales reads and writes by adding machines and survives their failure, in the style of Dynamo and Cassandra.",
+  level: "advanced",
+  order: 6,
+  minutes: 12,
+  prerequisites: ["concepts/consistent-hashing", "concepts/replication", "concepts/consistency", "concepts/gossip"],
+};
+
+# Design a distributed key-value store
+
+A key-value store maps a key to a value: `get(key)` and `put(key, value)`. Hide that simple interface behind a **cluster** that can hold more data than any one machine, serve more requests than any one machine, and keep working when machines die, and you have the core of systems like Dynamo, Cassandra and Riak. This is a case study where nearly every concept in the course appears.
+
+## Requirements
+
+**Functional**
+
+- `put(key, value)` and `get(key)`, with small values (kilobytes).
+- Optional delete and expiry.
+
+**Non-functional**
+
+- **Scalable.** Grow by adding nodes, with no downtime and little data movement.
+- **Highly available.** Reads and writes should work even when some nodes are down.
+- **Low latency.** Typically single-digit milliseconds.
+- **Tunable consistency.** Let each caller choose between faster and fresher.
+
+## Back-of-envelope estimate
+
+Assume a shared store for many services.
+
+| Quantity | Calculation | Result |
+| --- | --- | --- |
+| Operations at peak | | 200,000 per second |
+| Split | 80% reads, 20% writes | 160,000 reads and 40,000 writes |
+| Data | 1,000,000,000 keys x about 1 KB | about 1 TB |
+| With 3 copies | 1 TB x 3 | about 3 TB |
+
+That is more than one machine's throughput and, with replication, more than one machine's disk. It must be split across many nodes.
+
+## Shaping the design
+
+### Partition with consistent hashing
+
+Place nodes on a [consistent hash ring](/learn/concepts/consistent-hashing), with many virtual nodes each. A key's hash decides its position, and the first node clockwise owns it. Adding a node takes a slice from neighbours instead of reshuffling everything.
+
+### Replicate to the next nodes
+
+Each key is stored on **N** consecutive nodes on the ring, commonly 3. If a node dies, the others have the data. This is [replication](/learn/concepts/replication) without a single leader.
+
+### Quorums
+
+A write is sent to all N replicas and succeeds once **W** acknowledge. A read asks **R** replicas and returns the newest answer. If **R + W is greater than N**, a read always overlaps the latest write. With N = 3, setting W = 2 and R = 2 gives fresh reads while tolerating one failed node. Lower values trade freshness for speed. See [consistency](/learn/concepts/consistency).
+
+### Any node can coordinate
+
+There is no central coordinator. A client library, or any node, hashes the key, finds the replicas and runs the quorum itself. That is why the study has no application tier: adding one would only cap throughput.
+
+### Surviving failures
+
+- **Sloppy quorum and hinted handoff.** If a replica is down, another node accepts the write on its behalf and passes it on when the replica returns. That favours availability.
+- **Gossip.** Nodes share membership and health through [gossip](/learn/concepts/gossip), with no central registry.
+- **Anti-entropy.** Replicas compare summaries of their data, often with hash trees, and repair differences left by missed writes.
+- **Conflicts.** Two clients can write the same key through different replicas. Resolve with **last write wins**, or track causality with **vector clocks** and let the application merge (see [conflict resolution](/learn/concepts/conflict-resolution)).
+
+### The storage engine
+
+Each node usually stores data in an **LSM tree**: writes go to a log and an in-memory table, and are flushed to sorted files that are merged in the background. Writes become sequential and fast. A [Bloom filter](/learn/concepts/bloom-filters) per file lets reads skip files that cannot hold the key.
+
+### Where a cache fits
+
+A **cache** is a key-value store with two differences: it holds only part of the data, and it **evicts** (usually the least recently used) entries to make room. A cache in front of the store absorbs reads for hot keys, which protects the nodes that own them. Everything else in this design applies equally to a distributed cache.
+
+## What the checker looks at
+
+It sends 200,000 operations per second, 80% reads, and expects every response within 50 milliseconds with nothing above 80% load. It checks for a NoSQL store split into at least four shards, a cache for hot keys, survival of losing a storage replica or a cache node, and no single point of failure.
+
+<Callout type="note">
+  The simulator spreads keys evenly, so it will not show a hot key overwhelming one node, and it cannot test the quorum rules. Both are design discussion.
+</Callout>
+
+<StudyLink id="key-value-store">Design it on the canvas</StudyLink>
+
+## Trade-offs to think about afterwards
+
+- Would you choose W = 1 for speed, or W = 2 for safety? Does the answer differ for a session store and an inventory count?
+- One key receives 20% of all traffic. Hashing cannot split a single key. What can you do?
+- A node is down for an hour and returns. How does it catch up without being a bottleneck?
+
+## Check your understanding
+
+<Quiz
+  question="A store keeps N = 3 copies of each key. Which setting guarantees that a read sees the latest successful write?"
+  options={["W = 1, R = 1", "W = 2, R = 2", "W = 1, R = 2", "W = 3, R = 1 is the only way"]}
+  answer={1}
+  explanation="R + W must exceed N. With W = 2 and R = 2, 4 is greater than 3, so every read overlaps the latest write on at least one replica. W = 3 with R = 1 also works, but it is not the only way."
+/>
+
+<Quiz
+  question="Why are LSM trees a good fit for write-heavy key-value stores?"
+  options={[
+    "They keep all data in memory.",
+    "They turn random writes into sequential ones, by appending to a log and merging sorted files later.",
+    "They never need background work.",
+    "They store each key on every node.",
+  ]}
+  answer={1}
+  explanation="Sequential writes are much faster than random ones on disk. The merging happens in the background, away from the request path."
+/>

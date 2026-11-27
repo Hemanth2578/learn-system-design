@@ -1,0 +1,99 @@
+export const lesson = {
+  title: "Design a notification system",
+  summary: "Deliver push, SMS and email at scale through slow, rate-limited third parties, without losing or duplicating messages.",
+  level: "intermediate",
+  order: 4,
+  minutes: 10,
+  prerequisites: ["concepts/queues", "concepts/pubsub", "concepts/resilience", "concepts/caching"],
+};
+
+# Design a notification system
+
+Apps tell users things constantly: a delivery update, a one-time code, a friend request, a sale. A notification system takes a request such as "tell user 42 their order shipped" and gets a message to their phone or inbox. The sending is done by third parties (push services, SMS carriers, email providers), which are slow, rate-limited and occasionally down. Everything interesting follows from that.
+
+## Requirements
+
+**Functional**
+
+- Send through several channels: mobile push, SMS and email.
+- Triggered by events (an order shipped) and scheduled campaigns.
+- Respect each user's preferences and opt-outs.
+- Support templates and record delivery status.
+
+**Non-functional**
+
+- **Reliable.** A notification must not be silently lost.
+- **No visible duplicates.** Receiving the same code twice is annoying, and a duplicate payment alert is worse.
+- **Fast for urgent messages.** A login code must not wait behind a marketing blast.
+- **Scales through bursts.** A campaign can send millions of messages at once.
+
+## Back-of-envelope estimate
+
+Assume 100 million users receiving 2 notifications a day.
+
+| Quantity | Calculation | Result |
+| --- | --- | --- |
+| Notifications per day | 100,000,000 x 2 | 200 million |
+| Average rate | 200,000,000 / 86,400 | about 2,300 per second |
+| Burst rate | campaigns and news, around 10 times the average | about 20,000 per second |
+| Delivery log per notification | about 200 bytes | 40 GB per day |
+
+The average is modest, but the burst is what the design must absorb, and the work that happens per notification (lookups, then a slow external call) is what makes it hard.
+
+## Shaping the design
+
+1. **Accept fast, send later.** The API validates the request, looks up the user's preferences, writes a message onto a [queue](/learn/concepts/queues) and returns at once. The slow external call happens in a worker, off the request path.
+2. **Cache preferences.** Every notification checks what the user allows. Those settings change rarely and are read constantly, which is ideal for a [cache](/learn/concepts/caching) in front of the database.
+3. **Separate queues by channel and by priority.** One queue per channel, with a high-priority lane for codes and alerts, so a campaign cannot delay an urgent message. This is the same idea as the [pub/sub](/learn/concepts/pubsub) topic split.
+4. **Workers per provider.** Each worker pool calls one provider, respecting that provider's rate limit, and applies [retries with backoff and a circuit breaker](/learn/concepts/resilience) when the provider struggles.
+5. **Log every outcome** in a partitioned store, so delivery status and audit questions can be answered.
+
+### Avoiding duplicates
+
+Queues deliver at least once, so a worker can crash after sending but before acknowledging, and the message is sent again. Give every notification a unique **idempotency key**, and have the worker or the provider ignore a key it has already handled. Reliable delivery plus a duplicate check is how you approximate exactly-once.
+
+### Messages that keep failing
+
+After several retries, move a message to a **dead-letter queue** for inspection, instead of retrying forever and clogging the line.
+
+## What the checker looks at
+
+It sends 20,000 requests per second, 40% lookups and 60% sends. It expects every request to be accepted within 400 milliseconds, no component above 80% load, a queue on the send path with workers that keep up (no growing backlog), a cache for preferences, a partitioned delivery log, no single point of failure, and survival of an app server loss.
+
+<Callout type="note">
+  The simulator cannot model third-party rate limits or duplicate delivery. Size the workers for the throughput, and reason about retries and idempotency in the design discussion.
+</Callout>
+
+<StudyLink id="notification-system">Design it on the canvas</StudyLink>
+
+## Trade-offs to think about afterwards
+
+- A provider is down for ten minutes. Do messages wait, fail over to another provider, or switch channel?
+- A time-sensitive notification (a flash sale) sits in a long queue. Is a late notification better than none?
+- How do you let users unsubscribe instantly, when messages are already queued?
+
+## Check your understanding
+
+<Quiz
+  question="Why use separate queues, or priority lanes, for different kinds of notification?"
+  options={[
+    "To make every message slower.",
+    "So a large marketing campaign cannot delay urgent messages such as login codes.",
+    "Because providers require it.",
+    "To avoid needing workers.",
+  ]}
+  answer={1}
+  explanation="A single queue is first come, first served. A burst of low-priority messages would hold up urgent ones behind it."
+/>
+
+<Quiz
+  question="A worker sends a message and crashes before acknowledging it, so the queue delivers it again. How do you avoid the user receiving it twice?"
+  options={[
+    "Never retry.",
+    "Send each message to two providers.",
+    "Use a bigger queue.",
+    "Attach an idempotency key and ignore a key that was already handled.",
+  ]}
+  answer={3}
+  explanation="At-least-once delivery means repeats are normal. A unique key per notification lets the sender or provider recognise and drop the duplicate."
+/>

@@ -1,0 +1,130 @@
+export const lesson = {
+  title: "Observability, SLOs and error budgets",
+  summary: "Know what your system is doing, define 'good enough', and use the gap to decide when to ship and when to fix.",
+  level: "intermediate",
+  order: 12,
+  minutes: 11,
+  prerequisites: ["concepts/availability"],
+};
+
+# Observability, SLOs and error budgets
+
+## In plain words
+
+A car has a dashboard: a speedometer and warning lights (metrics), a black-box recorder of what happened (logs), and a GPS trail of the journey (traces). You do not wait for the engine to fail before looking. You also agree a target, such as "get there in ten minutes, nine times out of ten". How far you may miss that target is your **error budget**. Observability is knowing what your system is doing, and an SLO is the promise about how well it should do it.
+
+**Key terms**
+
+- **Metric, log, trace:** numbers over time, individual events, and the path of one request.
+- **SLI:** a measurement of service quality, such as the share of fast, successful requests.
+- **SLO:** the target for that measurement.
+- **Error budget:** the amount of failure the SLO allows.
+- **Burn rate:** how fast you are using up the budget.
+- **Percentile:** for example p99, the value that 99% of requests beat.
+
+You cannot run what you cannot see. **Observability** is being able to ask new questions about your system's behaviour from the data it emits, without shipping new code. Three kinds of data work together.
+
+## Metrics, logs and traces
+
+| Signal | What it is | Best for |
+| --- | --- | --- |
+| **Metrics** | Numbers over time: requests per second, error rate, latency | Dashboards, alerts, trends |
+| **Logs** | Records of individual events | Finding out exactly what happened |
+| **Traces** | The path of one request across many services, with timing | Finding where time is spent |
+
+Pass a **trace id** through every service call, and include it in logs, so you can follow one request through the whole system.
+
+### The golden signals
+
+If you measure only four things for a service, measure these:
+
+1. **Latency**, using percentiles (p50, p95, p99), not averages. An average hides the slow tail that real users feel.
+2. **Traffic**, such as requests per second.
+3. **Errors**, the share of requests that fail.
+4. **Saturation**, how full the service is: CPU, memory, queue depth.
+
+## SLIs, SLOs and error budgets
+
+- An **SLI** is a measured indicator, such as the share of requests answered successfully within 300 ms.
+- An **SLO** is the target for it, such as 99.9% over 30 days.
+- The **error budget** is what the SLO leaves unused: the amount of failure you are allowed. 99.9% over 30 days allows about 43 minutes of badness.
+
+The budget turns an argument into a number. While budget remains, the team can ship changes and take risks. When it is nearly spent, the team slows down and invests in reliability.
+
+## Burn rate
+
+The **burn rate** compares how fast you are failing with how fast the SLO allows. A burn rate of 1 uses the budget exactly over the window. A burn rate of 10 uses it ten times faster, so a 30-day budget is gone in 3 days.
+
+<ErrorBudgetDemo />
+
+This is why good alerts fire on **burn rate**, not on every blip. A brief spike that barely dents the budget should not wake anyone, but a sustained fast burn should.
+
+## Alerting well
+
+- Alert on **symptoms users feel** (errors, latency), not on every cause (one CPU is busy).
+- Every alert should need a human action. Noisy alerts get ignored.
+- Link each alert to a short runbook that says what to check first.
+
+## When to use it, and when not to
+
+Instrument every production service. Use SLOs and error budgets for anything user-facing, so reliability work competes fairly with new features.
+
+Do not alert on every metric, and do not log everything at full detail forever: both create noise and cost. Do not set an SLO of 100%: it cannot be met and removes any room for change.
+
+## How to use it, step by step
+
+1. **Pick the user journeys** that matter, and define an SLI for each, such as successful requests within 300 ms.
+2. **Set an SLO with the product team,** from what users need, not what is easy.
+3. **Measure the four golden signals:** latency, traffic, errors and saturation.
+4. **Write structured logs** that carry a trace id.
+5. **Add distributed tracing,** sampled, to see where time goes across services.
+6. **Alert on SLO burn rate,** and page only for problems users feel.
+7. **Write runbooks,** and hold blameless post-incident reviews.
+8. **Agree an error budget policy,** for example slowing releases when the budget is spent.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Find and fix problems before users report them | Telemetry costs storage, money and engineering time |
+| SLOs turn reliability arguments into numbers | A wrong SLI can mislead |
+| Burn-rate alerts reduce noise | Needs agreement across product and engineering |
+| Traces show where latency comes from | High-cardinality data can overwhelm systems |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "Why percentiles instead of averages?" | Averages hide the slow tail that real users feel. Use p95 and p99 |
+| "What do you alert on?" | Symptoms users feel, through SLO burn rate, rather than every internal cause |
+| "How do you find why one request was slow?" | A trace id across services, then the slowest span, then logs for it |
+| "What does 99.99% cost?" | Far less allowed downtime, so redundancy, automation and care. Choose the target the business needs |
+| "How do you control telemetry cost?" | Sampling, retention tiers, limiting label cardinality |
+
+## Common mistakes
+
+- Alert fatigue from alerts nobody acts on.
+- Labels with unbounded values, such as a user id on a metric.
+- Logs with no trace id.
+- Looking only at averages.
+- An SLO nobody owns, or that no one reviews.
+
+<Callout type="interview">
+  "I would define an SLI as the share of requests that succeed within 300 milliseconds, with a 99.9 percent SLO over 30 days. I would track the golden signals, carry a trace id through every service, and alert on burn rate, so a fast burn pages someone and a slow one opens a ticket."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="An SLO is 99.9% over 30 days. Roughly how much failure does the error budget allow?"
+  options={["4.3 minutes", "8.6 minutes", "43 minutes", "7 hours"]}
+  answer={2}
+  explanation="0.1% of 30 days is 0.001 x 43,200 minutes, which is about 43 minutes."
+/>
+
+<Quiz
+  question="Your burn rate is 10 against a 30-day window. How long does the error budget last at this rate?"
+  options={["30 days", "3 days", "10 days", "About 7 hours"]}
+  answer={1}
+  explanation="Burning ten times faster than allowed uses up a 30-day budget in 30 / 10 = 3 days."
+/>

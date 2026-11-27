@@ -1,0 +1,110 @@
+export const lesson = {
+  title: "Design a ticket booking system",
+  summary: "Sell a limited number of seats to a stampede of buyers without ever selling the same seat twice.",
+  level: "advanced",
+  order: 7,
+  minutes: 11,
+  prerequisites: ["concepts/transactions", "concepts/consistency", "concepts/queues", "concepts/rate-limiting"],
+};
+
+# Design a ticket booking system
+
+Tickets for a famous concert go on sale at noon. Thousands of people are waiting, and there are far fewer seats than people. The system must survive the rush and, above all, be **correct**: a seat sold twice is a real problem for real people. It combines two hard things: extreme bursts and strict consistency on a scarce resource.
+
+## Requirements
+
+**Functional**
+
+- Browse events and see which seats are available.
+- Select seats and hold them while paying.
+- Pay, and receive the tickets. Release held seats if payment does not complete.
+
+**Non-functional**
+
+- **No double booking.** A seat goes to exactly one buyer.
+- **Survives the on-sale rush** without falling over.
+- **Fair.** People should be served in a reasonable order.
+- **Browsing stays responsive**, even when booking is busy.
+
+## Back-of-envelope estimate
+
+Assume 30,000 requests per second during a popular on-sale.
+
+| Quantity | Calculation | Result |
+| --- | --- | --- |
+| Browsing seat maps | 85% of traffic | 25,500 reads per second |
+| Trying to hold or book | 15% of traffic | 4,500 writes per second |
+| Inventory for one big event | tens of thousands of seats | a few MB |
+
+The inventory itself is tiny. The challenge is not size but **contention**: thousands of people competing for the same few rows, each requiring an exact answer.
+
+## Shaping the design
+
+### Protect the database that guards the seats
+
+Almost everyone is just looking. Keep that traffic away from the inventory:
+
+1. **A CDN** serves the event page, images and seat map layout, which are the same for everyone and do not change during the sale.
+2. **A cache** serves "seats left" and the availability map. It can be a few seconds stale: it is fine to show a seat as free when it was just taken, because the booking step will check.
+
+### Make the booking step exact
+
+The seat is claimed with a single atomic, conditional update in a transactional [SQL database](/learn/concepts/databases): "mark this seat held if and only if it is still available". If two buyers try at once, the database lets exactly one succeed and tells the other the seat is gone. This is the strong consistency from the [transactions lesson](/learn/concepts/transactions), applied to one row.
+
+### Hold, then confirm
+
+A buyer needs time to pay. A successful claim creates a **hold with an expiry**, for example ten minutes. If payment completes, the hold becomes a booking. If it does not, the hold expires and the seat returns to the pool. Release holds promptly on failure, and handle the payment confirming just after the hold expires.
+
+### Meter the rush with a queue
+
+The database can safely process only so many booking attempts per second. A **virtual waiting room** admits buyers at a rate it can handle, and parks the rest in a queue with a position they can see. This is [rate limiting](/learn/concepts/rate-limiting) combined with a [queue](/learn/concepts/queues): the system degrades into a short, fair wait, instead of a crash and a stampede of retries. Workers pull attempts from the queue into the database.
+
+### Partition the inventory
+
+Split inventory by event so one event cannot affect another. Replicas do not raise the write capacity of a single-leader database, but partitions do.
+
+### Idempotency and fairness
+
+Retries must not create two holds, so booking requests carry idempotency keys. Bots are a real problem: combine the waiting room with rate limits and verification.
+
+## What the checker looks at
+
+It sends 30,000 requests per second, 85% reads, and expects every response within 400 milliseconds with nothing above 80% load. It checks for a CDN, an availability cache, a booking queue with consumers that keep up, a transactional inventory database partitioned into at least four shards, no single point of failure, and survival of an app server or inventory replica loss.
+
+<Callout type="warning">
+  The simulator spreads load evenly across shards. In reality, one hot event is one hot shard, because all its seats live together. The waiting room is what keeps that shard within its capacity, which the checker cannot show.
+</Callout>
+
+<StudyLink id="ticket-booking">Design it on the canvas</StudyLink>
+
+## Trade-offs to think about afterwards
+
+- Should a held seat be visible as unavailable to others, or should you allow holds to be overbooked? What does each do to fairness?
+- How do you handle a buyer whose payment is stuck, near the hold's expiry?
+- How would you sell tickets for the same event from two regions?
+
+## Check your understanding
+
+<Quiz
+  question="Two buyers try to take the last seat at the same moment. How do you make sure only one succeeds?"
+  options={[
+    "Check the seat is free in the cache, then mark it taken.",
+    "Use an atomic conditional update in a transactional database: take the seat only if it is still available.",
+    "Let both succeed and refund one later.",
+    "Pick the buyer with the faster connection.",
+  ]}
+  answer={1}
+  explanation="A cache can be stale, so it cannot decide. The database performs the check and the update as one atomic step, so exactly one buyer wins."
+/>
+
+<Quiz
+  question="What is the purpose of a virtual waiting room?"
+  options={[
+    "To show advertisements.",
+    "To admit buyers at a rate the booking system can handle, so the rush becomes a fair wait instead of an overload.",
+    "To cache the seat map.",
+    "To make payments faster.",
+  ]}
+  answer={1}
+  explanation="Without it, the booking path takes the full burst and fails. A queue turns a spike into a steady, orderly flow."
+/>

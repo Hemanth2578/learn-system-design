@@ -1,0 +1,125 @@
+export const lesson = {
+  title: "Generating unique ids",
+  summary: "Create ids that are unique and roughly time-ordered across many machines with no central counter.",
+  level: "intermediate",
+  order: 10,
+  minutes: 10,
+  prerequisites: ["concepts/partitioning"],
+};
+
+# Generating unique ids
+
+## In plain words
+
+Imagine several bakeries each handing out numbered tickets. If every bakery used the same counter starting at 1, tickets would clash. So each bakery gets its own prefix and keeps its own count, and the date goes at the front so tickets sort in order. A good id scheme does the same: no two machines ever produce the same id, they do not have to ask anyone first, and newer ids are larger than older ones.
+
+**Key terms**
+
+- **Primary key:** the id that identifies a row.
+- **UUID:** a long random id that is almost never repeated.
+- **Snowflake id:** an id built from time, machine and a counter.
+- **Sequence:** a counter that restarts each millisecond.
+- **Clock skew:** machines disagreeing about the time.
+
+Every row, message and order needs an id. With one database, an auto-incrementing counter works. Once data is spread across many machines, you need ids that are **unique**, ideally **sortable by time**, and generated **without asking a central server** for each one.
+
+## The options
+
+| Approach | Strengths | Weaknesses |
+| --- | --- | --- |
+| **Auto-increment** in one database | Simple, small, ordered | A single point of failure and a write bottleneck |
+| **Random UUID** (128 bits) | No coordination, collisions are practically impossible | Large, and not time-ordered, so inserts scatter across an index |
+| **Ticket server** handing out ranges | Small and ordered | Needs a highly available coordinator |
+| **Snowflake-style id** | Unique, time-ordered, no per-id coordination | Needs machine ids and decent clocks |
+
+## The Snowflake layout
+
+A widely copied design packs three fields into 64 bits:
+
+- **41 bits of timestamp** in milliseconds since a chosen start date. That is enough for about 69 years.
+- **10 bits of machine id**, which allows 1,024 generators.
+- **12 bits of sequence**, a counter that restarts each millisecond. That allows 4,096 ids per machine per millisecond.
+
+Because the timestamp is the most significant part, ids sort by creation time, which keeps database indexes tidy. Two machines can never collide, because their machine ids differ.
+
+<SnowflakeDemo />
+
+Switch on the configuration mistake: two machines with the same machine id produce the same ids in the same millisecond. Uniqueness depends on assigning machine ids carefully, typically through a coordination service at startup.
+
+## What can go wrong
+
+- **Clock skew.** If a machine's clock moves backwards, it could reissue old timestamps. Generators should refuse, or wait, until the clock catches up.
+- **Sequence overflow.** If a machine needs more than 4,096 ids in one millisecond, it must wait for the next one.
+- **Predictability.** Ordered ids reveal how many things exist and when. Do not use them as secrets.
+
+## Why random ids still collide eventually
+
+Random ids collide by the **birthday effect**: the chance that two of n ids match grows with the square of n. With 122 random bits the chance is negligible at any realistic scale, but with only 32 random bits, 100,000 ids already collide with high probability. Size the random part to match the scale.
+
+## When to use it, and when not to
+
+Use a Snowflake-style or other time-ordered id when many machines create records at once, you cannot afford a central counter, and you want ids that sort by creation time, such as feeds, messages and events.
+
+Use a plain database auto-increment when one database is enough. Use random UUIDs when ordering does not matter and you want zero coordination. Avoid sequential ids in public URLs where guessing them is a risk.
+
+## How to use it, step by step
+
+1. **Write down the requirements:** unique, time-sortable, small, or hard to guess?
+2. **Pick the scheme** from the table below.
+3. **Give every generator a distinct machine id,** assigned at startup by a coordination service.
+4. **Handle the clock going backwards:** wait or refuse, never reuse an old timestamp.
+5. **Handle sequence overflow** by waiting for the next millisecond.
+6. **Keep ids within 64 bits** if databases and clients should store them as numbers, and beware of precision limits in some languages.
+7. **Time-ordered UUID formats** are an option if you prefer a standard format.
+
+## Pros and cons by scheme
+
+| Scheme | Pros | Cons |
+| --- | --- | --- |
+| Auto-increment | Small, ordered, simple | Single bottleneck, guessable |
+| Random UUID | No coordination, huge space | Large, unordered, poor index locality |
+| Ticket server with ranges | Small and ordered | Needs a highly available coordinator |
+| Snowflake | Unique, ordered, no per-id coordination | Needs machine ids and reasonable clocks |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "UUID or Snowflake?" | UUID needs no coordination but is large and unordered. Snowflake is compact and sortable, but needs machine ids and clocks |
+| "How do you ensure two machines never collide?" | Distinct machine ids, assigned by a coordination service at start-up |
+| "The clock goes backwards." | Refuse or wait until it catches up, rather than issue a duplicate |
+| "Why do sortable ids matter?" | Inserts stay together in an index, and feeds sort by id without another column |
+| "Are ids safe to expose?" | Ordered ids reveal volume and timing, so do not treat them as secrets |
+
+## Common mistakes
+
+- Sharing one auto-increment across shards with no ranges.
+- Two machines sharing a machine id.
+- Trusting the wall clock without a guard.
+- Using random ids that are too short.
+- Exposing sequential ids where guessing matters.
+
+<Callout type="interview">
+  "I want ids that are unique across machines and roughly time-ordered, without a central counter, so I would use a Snowflake-style id: 41 bits of time, 10 bits of machine id and 12 bits of sequence. Machine ids come from a coordination service, and a generator waits rather than reuse a timestamp if the clock moves back."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="A Snowflake-style id has a 12-bit sequence. How many ids can one machine generate in a single millisecond?"
+  options={["12", "1,024", "4,096", "Unlimited"]}
+  answer={2}
+  explanation="12 bits give 2 to the power 12, which is 4,096 values. After that the generator must wait for the next millisecond."
+/>
+
+<Quiz
+  question="Why is the timestamp placed in the high bits of the id?"
+  options={[
+    "Ids sort by creation time, which keeps index inserts ordered.",
+    "It makes ids harder to guess.",
+    "It saves disk space.",
+    "It removes the need for machine ids.",
+  ]}
+  answer={0}
+  explanation="The most significant bits decide sort order, so putting time first makes newer ids larger."
+/>

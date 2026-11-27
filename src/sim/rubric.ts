@@ -91,7 +91,7 @@ function run(design: Design, check: Check): Outcome {
       const best = Math.max(0, ...design.nodes.filter((n) => n.kind === check.kind).map((n) => n.config?.shards ?? 1));
       return {
         passed: best >= check.min,
-        detail: best === 0 ? `There is no ${check.kind} in the design.` : `Most shards on a ${check.kind}: ${best} (need ${check.min}).`,
+        detail: best === 0 ? `There is no ${check.kind} in the design.` : `Most shards on one ${check.kind}: ${best} (need ${check.min}).`,
       };
     }
 

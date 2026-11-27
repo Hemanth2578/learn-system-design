@@ -3,8 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  LEVELS,
+  LEVEL_TITLES,
   TRACKS,
   TRACK_TITLES,
+  groupByLevel,
   lessonHref,
   lessonsByTrack,
   trackProgress,
@@ -21,7 +24,7 @@ export function LessonNav({ lessons }: { lessons: readonly LessonSummary[] }) {
   return (
     <nav
       aria-label="Lessons"
-      className="max-h-72 w-full shrink-0 space-y-6 overflow-y-auto border-b border-zinc-200 p-4 md:max-h-none md:w-64 md:border-b-0 md:border-r dark:border-zinc-800"
+      className="max-h-72 w-full shrink-0 space-y-6 overflow-y-auto border-b border-zinc-200 p-4 md:sticky md:top-0 md:h-dvh md:max-h-none md:w-64 md:border-b-0 md:border-r dark:border-zinc-800"
     >
       <Link href="/learn" className="block text-sm font-semibold hover:underline">
         All lessons
@@ -41,8 +44,11 @@ export function LessonNav({ lessons }: { lessons: readonly LessonSummary[] }) {
             {grouped[track].length === 0 ? (
               <p className="text-sm text-zinc-600 dark:text-zinc-400">Coming soon.</p>
             ) : (
+              LEVELS.filter((level) => groupByLevel(grouped[track])[level].length > 0).map((level) => (
+              <div key={level} className="mt-3">
+              <h3 className="mb-1 px-2 text-xs font-medium text-zinc-600 dark:text-zinc-400">{LEVEL_TITLES[level]}</h3>
               <ol className="space-y-1">
-                {grouped[track].map((lesson) => {
+                {groupByLevel(grouped[track])[level].map((lesson) => {
                   const href = lessonHref(lesson);
                   const isDone = completed.has(lesson.id);
                   const blocked = unmetPrerequisites(lesson, completed).length > 0;
@@ -62,6 +68,8 @@ export function LessonNav({ lessons }: { lessons: readonly LessonSummary[] }) {
                   );
                 })}
               </ol>
+              </div>
+              ))
             )}
           </section>
         );

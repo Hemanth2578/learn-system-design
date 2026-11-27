@@ -1,0 +1,134 @@
+export const lesson = {
+  title: "Search and inverted indexes",
+  summary: "How full-text search answers a query without reading every document.",
+  level: "intermediate",
+  order: 9,
+  minutes: 10,
+  prerequisites: ["concepts/databases"],
+};
+
+# Search and inverted indexes
+
+## In plain words
+
+At the back of a textbook there is an index: look up a word and you get a list of page numbers, instead of reading every page. A search engine builds the same thing for all your documents. Searching for two words means taking the two page lists and finding the pages on both. It then sorts the results so the most relevant ones come first.
+
+**Key terms**
+
+- **Inverted index:** a map from each word to the documents containing it.
+- **Posting list:** the list of documents for one word.
+- **Tokenising and stemming:** splitting text into words, and reducing "running" to "run".
+- **Relevance:** how well a result matches the query.
+- **TF-IDF:** a score that favours words frequent in a document but rare overall.
+
+A database index finds rows by an exact value. **Full-text search** is different: given a few words, find the documents that contain them and put the most relevant first. Scanning every document for every query is far too slow, so search engines use a different structure.
+
+## The inverted index
+
+A normal index maps a document to its words. An **inverted index** flips that: it maps each **word** to the list of documents that contain it, called a **posting list**.
+
+To search for "cache reads", the engine fetches the posting list for each word and **intersects** them. It never touches documents that lack either word. The work depends on the length of the lists, not on the size of the corpus.
+
+Before indexing, text goes through **analysis**:
+
+- **Tokenising** splits text into words and lowercases them.
+- **Removing stop words** drops very common words such as "the" and "of".
+- **Stemming** reduces words to a root ("running" and "runs" become "run"), so related forms match.
+
+The same analysis must be applied to queries, or the words will not match the index.
+
+<SearchDemo />
+
+## Ranking
+
+Matching is not enough: results must be ordered. A classic idea is **TF-IDF**:
+
+- **Term frequency (TF):** a document that mentions a word more often is probably more about it.
+- **Inverse document frequency (IDF):** a word that appears in few documents is more informative than one found everywhere.
+
+Modern engines use refinements such as BM25, plus signals like recency and popularity. In the widget, try a rare word and a common one: the rare word contributes more to the score.
+
+## Scaling search
+
+- **Shard the index** across machines, because one machine cannot hold it all.
+- A query goes to every shard, each returns its best results, and a coordinator merges them: **scatter-gather**.
+- **Replicate** shards for availability and read throughput.
+- New documents become searchable after a short delay (**near-real-time**), because the index is updated in batches.
+
+## Search is not your database
+
+A search engine is optimised for finding and ranking, not for being the source of truth. A common design keeps the main data in a database, and feeds changes into the search index through a queue. If the index is lost, it can be rebuilt.
+
+## When to use it, and when not to
+
+Use a search engine for full-text search, for ranking results by relevance, for faceted filtering, and as the basis of autocomplete.
+
+Do not use it for exact lookups by key (a database index is better), as the only copy of your data, or where you need transactions and immediate consistency.
+
+## How to use it, step by step
+
+1. **Decide what is searchable,** and how text is analysed: tokenise, lowercase, remove stop words, stem, add synonyms.
+2. **Feed the index from your database,** usually through a queue or change stream, so the source of truth stays elsewhere.
+3. **Shard and replicate the index** for size and availability.
+4. **Handle a query:** analyse it, fetch posting lists from each shard, rank, and merge.
+5. **Tune relevance** with field boosts, recency and popularity.
+6. **Plan for delay:** new documents become searchable after a short refresh.
+7. **Reindex safely,** by building a new index and switching an alias.
+8. **Watch** query latency and index lag.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Fast, relevant text queries over huge data | Not a source of truth, so you must keep it in sync |
+| Rich filtering and ranking | Updates appear after a delay |
+| Scales by sharding | Relevance tuning is ongoing work |
+| Tolerates typos and word forms with analysis | Deep pagination and big reindexes are costly |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "Why not `LIKE '%word%'` in SQL?" | It scans every row. An inverted index reads short lists |
+| "How do you keep search in sync with the database?" | A change stream or queue into the index, accepting a short delay, plus a way to rebuild |
+| "How does a query run across shards?" | Scatter to every shard, each returns its top results, and a coordinator merges |
+| "Relevance or freshness?" | Blend both, and say which matters for the product |
+| "How do you do typeahead?" | A prefix structure or edge n-grams, served from a cache, updated offline |
+
+## Common mistakes
+
+- Using the search engine as the primary database.
+- Applying different text analysis at index and query time.
+- Deep pagination with large offsets.
+- Reindexing in place with no alias, causing downtime.
+- Ignoring how stale the index can be.
+
+<Callout type="interview">
+  "The database stays the source of truth. Changes flow through a queue into a sharded, replicated search index. Queries scatter to shards and merge the top results. I accept a few seconds of delay, and I can rebuild the index from the database by switching an alias."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="Why can an inverted index answer a query without reading every document?"
+  options={[
+    "It maps each word to the documents containing it, so only those lists are read.",
+    "It stores every document in memory.",
+    "It guesses the answer.",
+    "It deletes documents that do not match.",
+  ]}
+  answer={0}
+  explanation="The query looks up the posting list for each word and intersects them, so the cost depends on list lengths, not on the number of documents."
+/>
+
+<Quiz
+  question="In TF-IDF, why does a rare word count for more than a common one?"
+  options={[
+    "Rare words are shorter.",
+    "Rare words always appear first.",
+    "A word found in few documents says more about which documents are relevant.",
+    "Common words are not allowed in queries.",
+  ]}
+  answer={2}
+  explanation="If a word is in nearly every document, matching it tells you little. A rare word narrows the field, so it carries more weight."
+/>

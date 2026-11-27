@@ -1,0 +1,133 @@
+export const lesson = {
+  title: "Resilience: timeouts, retries and circuit breakers",
+  summary: "Keep one failing dependency from taking down everything that calls it.",
+  level: "intermediate",
+  order: 8,
+  minutes: 12,
+  prerequisites: ["concepts/scalability"],
+};
+
+# Resilience: timeouts, retries and circuit breakers
+
+## In plain words
+
+A fuse box protects your home: if something draws too much power, the fuse trips and cuts the circuit, so a fault in one appliance does not burn the house down. Later you reset it. Retries are like redialling a busy phone number. That is fine for one person, but a thousand people redialling at the same second keeps the line jammed. Resilience is the set of habits that keep one failing part from dragging everything else down.
+
+**Key terms**
+
+- **Timeout:** the longest you will wait for a reply.
+- **Retry and backoff:** trying again, waiting longer each time.
+- **Jitter:** adding randomness to waits so clients do not retry together.
+- **Circuit breaker:** stops calls to something that is clearly failing.
+- **Bulkhead:** separate resource pools, so one failure cannot use up everything.
+- **Fallback:** a reduced answer when the real one is unavailable.
+
+In a system of many services, something is always slow or failing. **Resilience** is designing so that a failure stays small. The danger is **cascading failure**: one slow dependency makes its callers slow, which makes their callers slow, until everything is down.
+
+## Timeouts
+
+Every call to another service needs a **timeout**. Without one, a caller waits forever, holds a thread and a connection, and soon has none left. Pick timeouts from the latency you actually measure, a little above the slow tail, and keep the total across a chain of calls within what the user will tolerate.
+
+## Retries
+
+A retry fixes brief glitches. But retries add load exactly when a service is struggling.
+
+- Retry only **idempotent** operations (see the APIs lesson).
+- Use **exponential backoff**: wait 100 ms, then 200, then 400, and so on up to a cap.
+- Add **jitter**: randomise each wait. Otherwise thousands of clients that failed together retry together, creating waves of load.
+- Limit the number of retries, and consider a **retry budget** so that retries are a small fraction of traffic.
+
+If each attempt fails with probability f and you allow R retries, the average number of requests sent per original request is 1 + f + f squared, and so on, up to R terms. At 50% failure and 3 retries, that is 1.875 times the load.
+
+## Circuit breakers
+
+A **circuit breaker** stops calling a dependency that is clearly failing.
+
+1. **Closed:** calls go through. Failures are counted.
+2. **Open:** after enough failures, calls are rejected immediately, with no waiting. This protects the caller and gives the dependency room to recover.
+3. **Half-open:** after a pause, one trial call goes through. If it works, the breaker closes. If not, it opens again.
+
+<ResilienceDemo />
+
+Make the outage longer and compare how many calls reach the failing service with a low threshold and a high one.
+
+## Other patterns
+
+- **Bulkheads:** separate pools of threads or connections per dependency, so one slow service cannot use up the shared pool.
+- **Fallbacks and graceful degradation:** show cached or default data, hide a non-essential feature, rather than failing the whole page.
+- **Load shedding:** reject excess work early (see the autoscaling lesson).
+- **Health checks and service discovery:** route only to instances that are alive.
+
+<Callout type="note">
+  An API gateway often applies several of these in one place: authentication, rate limiting, timeouts and routing for every request that enters the system.
+</Callout>
+
+## When to use it, and when not to
+
+Use timeouts on every remote call, without exception. Retry only operations that are idempotent and fail for transient reasons. Use circuit breakers for dependencies that can be slow or down for a while.
+
+Do not retry client errors (a bad request will not become good), and do not retry at every layer: three layers each retrying three times turn one failure into 27 attempts.
+
+## How to use it, step by step
+
+1. **Set a timeout on every call,** a little above the measured slow tail.
+2. **Retry sparingly:** two or three attempts, only for idempotent operations, with exponential backoff and jitter.
+3. **Add a retry budget,** so retries stay a small share of total traffic.
+4. **Add a circuit breaker per dependency,** with a failure threshold and a cool-down.
+5. **Isolate with bulkheads:** separate connection or thread pools per dependency.
+6. **Provide a fallback:** cached data, a default, or a hidden feature.
+7. **Pass a deadline down the call chain** so downstream work stops when the caller has given up.
+8. **Test it:** inject delays and failures on purpose.
+
+## Pros and cons
+
+| Pattern | Pros | Cons |
+| --- | --- | --- |
+| Timeouts | Stop a slow dependency from tying up resources | Too short causes false failures, too long saves nothing |
+| Retries | Hide brief glitches | Multiply load when the service is already struggling |
+| Circuit breaker | Fails fast and lets the dependency recover | Can reject good requests while open, and needs tuning |
+| Bulkheads | Contain damage | Less efficient use of resources |
+| Fallbacks | Keep the product usable | Stale or reduced answers, extra code paths to test |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "Where should retries happen?" | In one layer, usually near the caller, not at every hop, to avoid multiplying |
+| "What timeout do you choose?" | Based on measured p99 latency, and below the caller's own deadline |
+| "What if the circuit opens?" | Return a fallback or a clear error quickly, and probe with a trial request |
+| "How do you stop cascading failure?" | Timeouts, bulkheads, breakers, load shedding and a retry budget |
+| "Retry or fail fast?" | Retry brief glitches on idempotent calls. Fail fast when the dependency is clearly down |
+
+## Common mistakes
+
+- Calls with no timeout.
+- Retrying everything at every layer.
+- Retries with no jitter, causing waves.
+- Retrying operations that are not idempotent.
+- A breaker with no fallback, so users just see errors.
+
+<Callout type="interview">
+  "Every call has a timeout set from the measured p99. I retry idempotent calls twice with exponential backoff and jitter, within a retry budget. Each dependency sits behind a circuit breaker with a cached fallback, and I use separate connection pools per dependency so one slow service cannot starve the rest."
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="A service fails half of its calls and clients retry up to 3 times. About how much extra load do the retries create?"
+  options={["No extra load", "About 1.9 times the original load", "Exactly double", "4 times"]}
+  answer={1}
+  explanation="Expected requests per original request are 1 + 0.5 + 0.25 + 0.125 = 1.875. The retries almost double the load on a service that is already struggling."
+/>
+
+<Quiz
+  question="Why add random jitter to retry delays?"
+  options={[
+    "It makes retries faster.",
+    "It lets clients retry forever.",
+    "It guarantees the retry succeeds.",
+    "It stops many clients from retrying at the same instant, which would cause waves of load.",
+  ]}
+  answer={3}
+  explanation="Without jitter, clients that failed together all wait the same time and retry together. Randomising spreads them out."
+/>

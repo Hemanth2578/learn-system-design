@@ -5,6 +5,17 @@ import { Callout } from "@/components/learn/Callout";
 import { Quiz } from "@/components/learn/Quiz";
 import { StudyLink } from "@/components/learn/StudyLink";
 import { BacklogDemo } from "@/components/learn/widgets/BacklogDemo";
+import { BloomDemo, ConsumerGroupDemo, SearchDemo, SnowflakeDemo, StreamWindowDemo } from "@/components/learn/widgets/DataWidgets";
+import { ConflictDemo, ElectionDemo, GossipDemo, LockDemo, RegionDemo, TransactionDemo } from "@/components/learn/widgets/DistributedWidgets";
+import {
+  AvailabilityDemo,
+  ErrorBudgetDemo,
+  EstimatorDemo,
+  IndexDemo,
+  PaginationDemo,
+  RequestPathDemo,
+} from "@/components/learn/widgets/FoundationsWidgets";
+import { AutoscaleDemo, BalancingDemo, RateLimiterDemo, ResilienceDemo, RingDemo } from "@/components/learn/widgets/TrafficWidgets";
 import { CacheDemo } from "@/components/learn/widgets/CacheDemo";
 import { PartitionDemo } from "@/components/learn/widgets/PartitionDemo";
 import { QuorumDemo } from "@/components/learn/widgets/QuorumDemo";
@@ -47,6 +58,28 @@ const components: MDXComponents = {
   CacheDemo,
   QuorumDemo,
   BacklogDemo,
+  EstimatorDemo,
+  RequestPathDemo,
+  PaginationDemo,
+  IndexDemo,
+  AvailabilityDemo,
+  ErrorBudgetDemo,
+  BalancingDemo,
+  RingDemo,
+  RateLimiterDemo,
+  ResilienceDemo,
+  AutoscaleDemo,
+  SnowflakeDemo,
+  BloomDemo,
+  SearchDemo,
+  StreamWindowDemo,
+  ConsumerGroupDemo,
+  ElectionDemo,
+  TransactionDemo,
+  ConflictDemo,
+  GossipDemo,
+  LockDemo,
+  RegionDemo,
 };
 
 export function useMDXComponents(): MDXComponents {

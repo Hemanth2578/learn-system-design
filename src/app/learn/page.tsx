@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ContinueCard } from "@/components/learn/LessonActions";
 import { LESSONS } from "@/content/registry";
-import { TRACKS, TRACK_TITLES, lessonHref, lessonsByTrack } from "@/lib/lessons";
+import { LEVELS, LEVEL_TITLES, TRACKS, TRACK_TITLES, groupByLevel, lessonHref, lessonsByTrack } from "@/lib/lessons";
 
 export const metadata: Metadata = {
   title: "Learn",
@@ -30,17 +30,28 @@ export default function LearnPage() {
           {grouped[track].length === 0 ? (
             <p className="text-sm text-zinc-600 dark:text-zinc-400">Coming soon.</p>
           ) : (
-            <ul className="space-y-3">
-              {grouped[track].map((lesson) => (
-                <li key={lesson.id} className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
-                  <Link href={lessonHref(lesson)} className="font-semibold text-sky-700 hover:underline dark:text-sky-400">
-                    {lesson.title}
-                  </Link>
-                  <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{lesson.summary}</p>
-                  <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">{lesson.minutes} min read</p>
-                </li>
-              ))}
-            </ul>
+            LEVELS.map((level) => {
+              const list = groupByLevel(grouped[track])[level];
+              if (list.length === 0) return null;
+              return (
+                <div key={level} className="mb-6">
+                  <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
+                    {LEVEL_TITLES[level]}
+                  </h3>
+                  <ul className="grid gap-3 sm:grid-cols-2">
+                    {list.map((lesson) => (
+                      <li key={lesson.id} className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
+                        <Link href={lessonHref(lesson)} className="font-semibold text-sky-700 hover:underline dark:text-sky-400">
+                          {lesson.title}
+                        </Link>
+                        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{lesson.summary}</p>
+                        <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">{lesson.minutes} min read</p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })
           )}
         </section>
       ))}

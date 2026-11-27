@@ -1,0 +1,102 @@
+export const lesson = {
+  title: "Design a web crawler",
+  summary: "Fetch billions of pages politely and without repeats, feeding a search index with a petabyte-scale appetite.",
+  level: "advanced",
+  order: 3,
+  minutes: 11,
+  prerequisites: ["concepts/queues", "concepts/bloom-filters", "concepts/rate-limiting", "concepts/partitioning"],
+};
+
+# Design a web crawler
+
+A crawler starts from a list of known pages, downloads them, finds the links inside, and follows those, repeating across the web. Search engines use crawlers to build their index, and many other products use them to collect data. The challenges are scale, **politeness** (not hammering anyone's server), and not wasting effort on pages already seen.
+
+## Requirements
+
+**Functional**
+
+- Start from seed URLs and crawl outward.
+- Download pages and store them for later processing.
+- Extract links, and add new ones to be crawled.
+- Re-crawl pages periodically, since the web changes.
+
+**Non-functional**
+
+- **Scalable.** Billions of pages.
+- **Polite.** Obey robots.txt, and limit the request rate to each website.
+- **Robust.** The web is full of broken pages, slow servers and endless traps.
+- **Efficient.** Do not fetch the same page twice.
+
+## Back-of-envelope estimate
+
+Assume the frontier hands out 20,000 URLs a second at peak, and half of them have been seen before.
+
+| Quantity | Calculation | Result |
+| --- | --- | --- |
+| URLs taken from the frontier | peak | 20,000 per second |
+| Already seen, so only checked | about half | 10,000 lookups per second |
+| New pages fetched and stored | the other half | 10,000 per second |
+| Pages per week | 10,000 x 604,800 seconds | about 6 billion |
+| Page size | about 100 KB | |
+| Storage per week | 6,000,000,000 x 100 KB | about 600 TB |
+
+At 10,000 pages a second and 100 KB each, ingest is about 1 GB per second. Storage is the dominant cost, and the page store must be partitioned heavily from the start.
+
+## Shaping the design
+
+1. **A URL frontier.** A queue of URLs waiting to be fetched. It is large, it is read by many fetchers, and it should never make the scheduler wait, so it is a [queue](/learn/concepts/queues).
+2. **Politeness.** Keep a queue per website (or hash each host to one fetcher) and fetch at most one page at a time from a host, with a delay. This is [rate limiting](/learn/concepts/rate-limiting) applied to a site rather than a user. Cache each site's robots.txt.
+3. **Fetchers.** Many asynchronous workers that download pages. Most of their time is spent waiting on the network, so one machine handles many pages at once. They fail often, so they must be disposable.
+4. **Skip what was seen.** Before fetching, check whether the URL was already crawled. Asking a large database about every URL is wasteful, so keep an in-memory **Bloom filter** in front of it (see [Bloom filters](/learn/concepts/bloom-filters)). It answers "definitely new" cheaply, and the occasional false "seen" just means skipping one page, which is acceptable.
+5. **Store pages in object storage.** Pages are large, written once and rarely changed, so they go into partitioned [object storage](/learn/concepts/databases), with URL metadata (last fetched, status) in a separate key-value store.
+6. **Detect duplicate content.** Different URLs often have the same page. A hash of the content catches exact copies.
+
+### Closing the loop
+
+The crawler is a **cycle**: parsed links go back into the frontier. The canvas draws designs as one-directional flows, so the return path is described in words rather than drawn. The parser extracts links, normalises them (lowercasing, removing fragments), filters the ones already seen, and enqueues the rest.
+
+### Traps
+
+Some sites generate endless pages, such as a calendar with a link to the next month forever. Limit crawl depth per site, cap the pages per site, and recognise suspiciously long or repeating URLs.
+
+## What the checker looks at
+
+It sends 20,000 URLs per second, half lookups and half page stores. It expects the scheduler never to be blocked, no component above 80% load, a queue for the frontier, consumers that keep up with no growing backlog, an in-memory check for seen URLs, object storage for pages, at least four storage shards, no single point of failure, and survival of a fetcher loss.
+
+<Callout type="note">
+  Politeness and robots.txt are design rules the checker cannot test. The simulator confirms that the pipeline has the capacity, and not that it behaves nicely.
+</Callout>
+
+<StudyLink id="web-crawler">Design it on the canvas</StudyLink>
+
+## Trade-offs to think about afterwards
+
+- Which pages deserve a re-crawl first: news sites that change hourly, or archives that never change?
+- How would you spread the frontier over many machines so that one host is still crawled by only one of them?
+- What would you do about pages that need JavaScript to show their content?
+
+## Check your understanding
+
+<Quiz
+  question="How does a crawler stay polite to a website?"
+  options={[
+    "It fetches as fast as it can.",
+    "It ignores robots.txt.",
+    "It limits the rate to each host, for example one request at a time with a delay, and obeys robots.txt.",
+    "It only crawls at night.",
+  ]}
+  answer={2}
+  explanation="Politeness is per website: queueing URLs by host and spacing the requests keeps the crawler from overloading anyone's server."
+/>
+
+<Quiz
+  question="Why put a Bloom filter in front of the store of crawled URLs?"
+  options={[
+    "It stores the pages themselves.",
+    "It answers most 'have we seen this?' questions from memory, so the database is asked far less often.",
+    "It guarantees no page is ever skipped.",
+    "It ranks the pages.",
+  ]}
+  answer={1}
+  explanation="A Bloom filter gives a cheap 'definitely not seen' answer. Its rare false positives cost an occasional skipped page, which is a good trade for avoiding a lookup on every URL."
+/>

@@ -2,8 +2,8 @@
 
 An interactive web app for learning system design. Read short lessons, then drag components onto a canvas and watch the design handle traffic, fail, and recover.
 
-- **6 concept lessons** with interactive widgets: scalability, replication, partitioning, caching, consistency, queues.
-- **3 case studies** (URL shortener, news feed, chat system) with a back-of-envelope estimate, a guided canvas, and a rubric that checks your design.
+- **28 concept lessons in three levels** (beginner, intermediate, advanced), each with an interactive widget and quizzes. They run from estimation, APIs and databases through load balancing, consistent hashing, rate limiting and resilience, to consensus, distributed transactions, CRDTs and multi-region design.
+- **13 case studies** (URL shortener, rate limiter, news feed, typeahead, notification system, file sync, chat system, video streaming, web crawler, ride sharing, payments, key-value store, ticket booking), each with a back-of-envelope estimate, a guided canvas with a starter design and a sample solution, and a rubric that checks your design.
 - **A traffic simulator** behind a drag-and-drop canvas: utilisation, latency, errors, queue backlog, and failure injection.
 
 All lesson text is original. It covers the same topics as books such as *Designing Data-Intensive Applications* and *Grokking the System Design Interview*, which are recommended reading and are not copied here.
@@ -55,13 +55,16 @@ The simulator is a deterministic steady-state model, not a benchmark. Capacities
    export const lesson = {
      title: "Replication",
      summary: "One sentence shown on cards and in search results.",
-     order: 2,
+     level: "intermediate", // beginner, intermediate or advanced
+     order: 2, // position within its track and level
      minutes: 7,
      prerequisites: ["concepts/scalability"],
    };
    ```
 
 2. Import it and add one line in `src/content/registry.ts`.
+
+Concept lessons follow a standard structure, which the end-to-end tests check: **In plain words** (an analogy and key terms), the explanation and widget, **When to use it, and when not to**, **How to use it, step by step**, **Pros and cons**, **Trade-offs interviewers probe**, **Common mistakes**, an **In the interview** callout (`<Callout type="interview">`), and the quiz. Copy an existing lesson, for example `src/content/concepts/caching.mdx`, as a template.
 
 The build fails with a readable message if the metadata is invalid, an order number repeats, a prerequisite does not exist, or prerequisites form a cycle. Inside MDX, `Callout`, `Quiz`, `StudyLink` and the widgets (`ScalingDemo`, `ReplicationDemo`, ...) are available without imports. Avoid a bare `<` or `{` in prose, because MDX reads them as code.
 

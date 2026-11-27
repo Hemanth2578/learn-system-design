@@ -1,12 +1,25 @@
 export const lesson = {
   title: "Partitioning (sharding)",
   summary: "Split data across machines when one cannot hold it or serve its writes, and avoid hot spots.",
+  level: "intermediate",
   order: 3,
-  minutes: 7,
+  minutes: 11,
   prerequisites: ["concepts/scalability"],
 };
 
 # Partitioning (sharding)
+
+## In plain words
+
+A library grows too big for one building, so it opens branches. Books from A to F go to branch one, G to M to branch two, and so on. Each branch is smaller and busy readers spread out. But now you need a way to know which branch holds a book, and if one author is wildly popular, that author's branch gets swamped. Partitioning splits data across machines so no single machine has to hold or serve all of it.
+
+**Key terms**
+
+- **Partition or shard:** one slice of the data.
+- **Partition key:** the field that decides which slice a row goes to.
+- **Hot spot:** a partition that gets far more traffic than others.
+- **Rebalancing:** moving data when partitions or machines change.
+- **Scatter-gather:** a query sent to every partition, with the answers combined.
 
 Replication copies the same data to many machines. **Partitioning** does something different: it splits the data so that each machine holds only a slice. You need it when the data no longer fits on one machine, or when one machine cannot keep up with the write rate. A single-leader database can add read replicas, but all writes still go through one leader. Partitions give you one leader per slice.
 
@@ -40,6 +53,52 @@ A client needs to know where a key lives. Options are a routing tier that knows 
 
 <Callout type="tip">
   Open the [playground](/playground) and replace the single SQL database with a NoSQL database set to 4 shards. Send 3,000 writes per second and compare it with one SQL database.
+</Callout>
+
+## When to use it, and when not to
+
+Partition when your data no longer fits on one machine, or when write traffic exceeds what one leader can handle. These are the two limits that replicas cannot fix.
+
+Do not partition early. It brings real costs: queries and transactions that span partitions are hard, and operations get more complex. Try a bigger machine, caching, read replicas and indexes first.
+
+## How to use it, step by step
+
+1. **Choose the partition key from your access pattern.** Most queries should include it, so each touches one partition.
+2. **Choose hash or range.** Hash spreads load evenly. Range keeps neighbours together for range queries.
+3. **Create more partitions than machines,** so you can move whole partitions later.
+4. **Add a routing layer** that maps a key to its partition.
+5. **Plan for hot keys,** for example by splitting a hot key into several sub-keys.
+6. **Plan rebalancing** when you add machines, with consistent hashing or fixed partitions.
+7. **Decide how to handle** queries and secondary indexes that cross partitions, and avoid cross-partition transactions where you can.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Holds more data than one machine can | Cross-partition queries and transactions are slow or hard |
+| Scales writes by adding partitions | A bad key creates hot spots |
+| Limits the blast radius of a failure | Rebalancing and routing add operational work |
+| Hash partitioning spreads load evenly | Hash partitioning scatters range queries |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "How do you choose a shard key?" | High cardinality, even spread, and aligned with the main query so it hits one shard |
+| "Hash or range?" | Hash for even load and point lookups. Range for scans, at the risk of hot spots |
+| "One user is a celebrity and gets huge traffic." | A hot key. Split it into sub-keys and fan out reads, or cache it heavily |
+| "How do you add a shard?" | Fixed partitions or consistent hashing, so little data moves |
+| "What about a query across shards?" | Scatter-gather, secondary indexes, or denormalise so the common query hits one shard |
+
+## Common mistakes
+
+- Using a timestamp or auto-increment id as a range key, so all new writes hit one partition.
+- Choosing a key with few values, such as country.
+- Using `hash(key) mod N`, which moves almost everything when N changes.
+- Partitioning long before it is needed.
+
+<Callout type="interview">
+  "Writes will outgrow one leader, so I would hash-partition by user id. Most queries are per user, so they hit one shard. I would create many more partitions than machines, route with a lookup service, and watch for hot users, splitting those keys if needed."
 </Callout>
 
 ## Check your understanding

@@ -1,0 +1,99 @@
+export const lesson = {
+  title: "Design a rate limiter",
+  summary: "Decide, in a few milliseconds and for every request, whether a caller is over its limit, across a whole fleet.",
+  level: "intermediate",
+  order: 2,
+  minutes: 10,
+  prerequisites: ["concepts/rate-limiting", "concepts/caching"],
+};
+
+# Design a rate limiter
+
+The [rate limiting lesson](/learn/concepts/rate-limiting) covered the algorithms. This case study is the system around them: a service that every API request consults, which must answer fast, never become the outage, and stay correct when requests for one user arrive at dozens of different servers.
+
+## Requirements
+
+**Functional**
+
+- Limit requests per user, API key or IP address, for example 100 per minute.
+- Support different rules for different endpoints and customer tiers.
+- Reject excess requests with HTTP 429 and a `Retry-After` header.
+
+**Non-functional**
+
+- **Fast.** The check sits on every request, so it should add only a few milliseconds.
+- **Highly available.** If the limiter breaks, the API must keep working.
+- **Accurate enough.** A user should not be able to exceed the limit by much, even though their requests hit many servers.
+- **Scalable.** It must keep up with all the API traffic, which is every request.
+
+## Back-of-envelope estimate
+
+Assume the API tier serves 50,000 requests per second at peak.
+
+| Quantity | Calculation | Result |
+| --- | --- | --- |
+| Limit checks per second | One per request, doubled for bursts | about 100,000 |
+| Reads or writes? | Each check updates a counter | all writes |
+| State per user | A key, a counter and a timestamp, about 100 bytes | 100 bytes |
+| Active users | assume 20 million | |
+| Memory for all counters | 20,000,000 x 100 bytes | about 2 GB |
+
+Two conclusions follow. The traffic is **pure writes at a very high rate**, which no disk-backed database handles cheaply. And the whole state is only a couple of gigabytes, so it fits **in memory**.
+
+## Shaping the design
+
+1. **An in-memory store for the counters.** Counters change on every request and matter only for the next few seconds. That is the opposite of what a durable database is for. See [caching](/learn/concepts/caching) for why memory changes the cost of an operation by orders of magnitude.
+2. **The check runs next to the API.** A small piece of middleware or a gateway reads the rule, updates the counter and decides. The store is the shared state.
+3. **Make the update atomic.** Two servers checking the same user at once must not both read "99" and both allow request 100. Use an atomic increment, or a short script that the store runs as a single step.
+4. **Shard by user.** Hash the user id so each user always lands on the same shard, which keeps their counter in one place. A [consistent hash ring](/learn/concepts/consistent-hashing) lets you add shards without moving everything.
+5. **Replicate each shard.** If a node dies, a copy takes over, so a single failure does not erase counters or stop checks.
+
+### Which algorithm
+
+A token bucket needs only two numbers per user (tokens and last-refill time), allows short bursts, and is cheap to update atomically. A sliding window log is more exact but stores a timestamp per request. Most deployments choose the token bucket or a counter-based sliding window.
+
+### When the limiter is down
+
+Decide in advance. **Fail open** (allow everything) keeps the API up but removes protection. **Fail closed** protects the backend but turns a limiter outage into an API outage. Most public APIs fail open, with local fallback limits in each server so a single caller cannot overwhelm one machine.
+
+## What the checker looks at
+
+It sends 100,000 counter updates per second, all writes, and expects every response to stay within 10 milliseconds, with no component above 80% load. It checks for an in-memory store, that the counters are spread over more than one shard, that losing a counter node causes no errors, and that nothing in the path is a single point of failure.
+
+<Callout type="note">
+  The simulator treats each check as one write to one store. Real limiters add rule lookups and cross-region synchronisation, which the checker cannot model.
+</Callout>
+
+<StudyLink id="rate-limiter">Design it on the canvas</StudyLink>
+
+## Trade-offs to think about afterwards
+
+- One abusive user sends a million requests a second. They are all on one shard. How do you protect it?
+- How do you roll out a new limit to every gateway without a deploy?
+- For a global service, is a limit per region good enough, or do you need to sum across regions? What does each cost?
+
+## Check your understanding
+
+<Quiz
+  question="Why keep rate-limit counters in memory rather than in a SQL database?"
+  options={[
+    "They change on every request and are only needed briefly, so a durable disk-backed store is slow and wasteful for them.",
+    "SQL databases cannot store numbers.",
+    "Memory is always more reliable than disks.",
+    "Counters must never be shared between servers.",
+  ]}
+  answer={0}
+  explanation="The traffic is a huge stream of short-lived writes. In-memory stores handle that at a small fraction of the cost and latency of a database that makes every write durable."
+/>
+
+<Quiz
+  question="The rate limiter's store becomes unreachable. What is the usual choice for an API, and why?"
+  options={[
+    "Reject every request, to be safe.",
+    "Fail open: let requests through, because a limiter outage should not become an API outage.",
+    "Wait until the store comes back.",
+    "Switch to random decisions.",
+  ]}
+  answer={1}
+  explanation="Rate limiting protects the service, but a broken limiter that blocks everyone does more harm than briefly missing limits. Local fallback limits can reduce the risk."
+/>

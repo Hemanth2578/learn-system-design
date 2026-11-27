@@ -1,0 +1,112 @@
+export const lesson = {
+  title: "Design a payment system",
+  summary: "Move money correctly: never lose it, never charge twice, and always be able to explain where it went.",
+  level: "advanced",
+  order: 5,
+  minutes: 11,
+  prerequisites: ["concepts/apis", "concepts/transactions", "concepts/consistency", "concepts/queues", "concepts/resilience"],
+};
+
+# Design a payment system
+
+Most systems can tolerate a stale page or a repeated notification. A payment system cannot. It must never lose money, never charge twice, never let a balance go wrong, and always be able to prove what happened. The design is dominated by **correctness and recovery**, not by raw throughput.
+
+## Requirements
+
+**Functional**
+
+- Take a payment request from a customer for a merchant.
+- Talk to external payment providers and card networks.
+- Report the status of a payment, and support refunds.
+- Keep a complete, auditable record.
+
+**Non-functional**
+
+- **Exactly-once effect.** A payment happens once, however many times the request is retried.
+- **Strong consistency** for money: balances and ledger entries must always agree.
+- **Durable and auditable.** Nothing is silently deleted or overwritten.
+- **Resilient.** External providers are slow or down. The system must recover cleanly.
+
+## Back-of-envelope estimate
+
+Assume 5,000 requests per second at peak.
+
+| Quantity | Calculation | Result |
+| --- | --- | --- |
+| Payment attempts (writes) | half of peak | 2,500 per second |
+| Status checks (reads) | the other half | 2,500 per second |
+| Ledger rows per payment | a debit and a credit | 2 |
+| Size per row | about 500 bytes | |
+| Ledger growth at peak | 2,500 x 2 x 500 bytes | about 2.5 MB per second |
+
+The volume is modest. What is demanding is that **every write must be correct and durable**. A single-leader SQL database can take about 1,000 writes per second per shard in this model, and adding replicas does not raise that. So 2,500 writes per second needs several shards, even though the data is small.
+
+## Shaping the design
+
+### Idempotency is the foundation
+
+A customer taps "pay", the connection drops, and the app retries. Without protection, they are charged twice. Every request carries a unique **idempotency key**. The server records the key with the result, so a repeat returns the stored result instead of acting again. This is the same idea as in the [APIs lesson](/learn/concepts/apis), and here it protects real money.
+
+### A ledger, not a balance
+
+Do not simply update a balance number. Record every movement as an immutable **ledger entry**, in a **double-entry** pattern: every transaction debits one account and credits another by the same amount. Balances are derived from entries, and the sum of all entries is always zero. Mistakes are corrected by adding new entries, never by editing old ones. That gives you an audit trail for free.
+
+Use a transactional [SQL database](/learn/concepts/databases) so that the debit and credit commit together or not at all. Store amounts as **integers in the smallest unit** (cents), never as floating-point numbers, which cannot represent money exactly.
+
+### The payment as a state machine
+
+A payment moves through explicit states, for example created, authorised, captured, settled, failed or refunded. Only certain transitions are allowed, and every transition is recorded.
+
+### When the provider does not answer
+
+The provider call times out. Did the charge happen? You **do not know**. Never assume. Retry with the same key (so the provider also deduplicates), or ask the provider for the payment's status before deciding. Unknown outcomes are resolved later by **reconciliation**, a job that compares your ledger with the provider's reports and flags differences.
+
+### The outbox pattern
+
+After the ledger commits, other systems must be told: send the receipt, notify the merchant, start settlement. If the service crashes between committing and publishing, the message is lost. The fix is the **transactional outbox** (see the [transactions lesson](/learn/concepts/transactions)): write the event in the same transaction as the ledger change, and let a separate process publish it through a [queue](/learn/concepts/queues). Consumers must tolerate duplicates.
+
+### Security and scope
+
+Do not store card numbers yourself. Use the provider's **tokenisation**, so your systems handle only tokens and your compliance burden stays small.
+
+## What the checker looks at
+
+It sends 5,000 requests per second, half reads and half writes. It expects every response within 500 milliseconds, no component above 80% load, a SQL ledger that is partitioned, a cache for status lookups, a queue that carries committed payments to downstream workers with no growing backlog, no single point of failure, and survival of an app server or ledger replica loss.
+
+<Callout type="note">
+  The simulator cannot test correctness: it cannot detect a double charge or a lost message. It checks that the design has the capacity and the structure. The guarantees come from the idempotency, ledger and outbox patterns above.
+</Callout>
+
+<StudyLink id="payments">Design it on the canvas</StudyLink>
+
+## Trade-offs to think about afterwards
+
+- A transfer between two accounts on different ledger shards. Do you use two-phase commit, a saga, or avoid the case?
+- Reconciliation finds a payment your ledger says failed but the provider says succeeded. What happens next?
+- How do you let customers see a result quickly while the provider confirms asynchronously?
+
+## Check your understanding
+
+<Quiz
+  question="A payment request times out, and the app retries it. How do you avoid charging the customer twice?"
+  options={[
+    "Create a brand new payment with a new id each time.",
+    "Use the same idempotency key, so the server returns the original result instead of charging again.",
+    "Disable retries.",
+    "Wait ten minutes and then retry.",
+  ]}
+  answer={1}
+  explanation="A repeated key identifies the same logical payment, so the system can return the stored outcome and not act twice."
+/>
+
+<Quiz
+  question="Why are amounts stored as integers in the smallest currency unit rather than as floating-point numbers?"
+  options={[
+    "Integers are shorter to type.",
+    "Floating-point numbers cannot represent many decimal amounts exactly, so rounding errors could change a balance.",
+    "Databases cannot store decimals.",
+    "It makes payments faster.",
+  ]}
+  answer={1}
+  explanation="Floats approximate values such as 0.10, and the errors accumulate. Integer cents are exact, so the ledger always balances."
+/>
