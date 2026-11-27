@@ -8,6 +8,8 @@ An interactive web app for learning system design. Read short lessons, then drag
 
 All lesson text is original. It covers the same topics as books such as *Designing Data-Intensive Applications* and *Grokking the System Design Interview*, which are recommended reading and are not copied here.
 
+For the full picture (architecture, the simulation model, which system design concepts are taught and why, and the design decisions behind the app itself), see [docs/APPLICATION.md](docs/APPLICATION.md).
+
 ## Run it
 
 Requires Node 20 or newer.
