@@ -1,0 +1,252 @@
+import {
+  MarkerType,
+  type Connection,
+  type Edge,
+  type Node,
+  type OnEdgesChange,
+  type OnNodesChange,
+} from "@xyflow/react";
+import { create } from "zustand";
+import { simulate, validate } from "@/sim";
+import type { Design, Issue, NodeConfig, NodeKind, SimResult, Workload } from "@/sim";
+import { topoSort } from "@/sim/graph";
+import { parseDesign, serializeDesign } from "@/sim/serialize";
+import { checkpoint, emptyTimeline, redo as redoStep, undo as undoStep, type Timeline } from "@/sim/timeline";
+
+export type ComponentData = { kind: NodeKind; config: NodeConfig } & Record<string, unknown>;
+export type CompNode = Node<ComponentData, "component">;
+
+interface Snapshot {
+  readonly nodes: CompNode[];
+  readonly edges: Edge[];
+}
+
+interface Core {
+  nodes: CompNode[];
+  edges: Edge[];
+  workload: Workload;
+  /** Failure scenario: ids of components currently "down". Not part of the design history. */
+  failed: string[];
+  running: boolean;
+}
+
+interface Derived {
+  result: SimResult;
+  issues: Issue[];
+}
+
+interface Actions {
+  timeline: Timeline<Snapshot>;
+  onNodesChange: OnNodesChange<CompNode>;
+  onEdgesChange: OnEdgesChange;
+  onConnect: (connection: Connection) => void;
+  canConnect: (connection: Pick<Connection, "source" | "target">) => boolean;
+  addNode: (kind: NodeKind, position: { x: number; y: number }) => void;
+  removeNode: (id: string) => void;
+  /** Call once before a burst of changes (a drag, a slider) so it undoes as one step. */
+  beginEdit: () => void;
+  updateConfig: (id: string, patch: Partial<NodeConfig>, record?: boolean) => void;
+  toggleFailed: (id: string) => void;
+  setWorkload: (patch: Partial<Workload>) => void;
+  setRunning: (running: boolean) => void;
+  undo: () => void;
+  redo: () => void;
+  reset: () => void;
+  exportDesign: () => string;
+  /** Returns an error message, or null on success. */
+  importDesign: (text: string) => string | null;
+}
+
+export type DesignState = Core & Derived & Actions;
+
+const MAX_COUNT = 1000;
+const MAX_RPS = 10_000_000;
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+const arrow = { type: MarkerType.ArrowClosed } as const;
+const makeEdge = (source: string, target: string): Edge => ({ id: `${source}->${target}`, source, target, markerEnd: arrow });
+const makeNode = (id: string, kind: NodeKind, position: { x: number; y: number }, config: NodeConfig = {}): CompNode => ({
+  id,
+  type: "component",
+  position,
+  data: { kind, config },
+});
+
+export function toDesign(nodes: readonly CompNode[], edges: readonly Edge[]): Design {
+  return {
+    nodes: nodes.map((n) => ({ id: n.id, kind: n.data.kind, config: n.data.config })),
+    edges: edges.map((e) => ({ source: e.source, target: e.target })),
+  };
+}
+
+function derive(core: Pick<Core, "nodes" | "edges" | "workload" | "failed">): Derived {
+  const design = toDesign(core.nodes, core.edges);
+  return {
+    result: simulate(design, core.workload, { failedNodeIds: core.failed }),
+    issues: validate(design, core.workload),
+  };
+}
+
+const starter = (): Pick<Core, "nodes" | "edges" | "workload" | "failed"> => ({
+  nodes: [
+    makeNode("client-1", "client", { x: 0, y: 120 }),
+    makeNode("appServer-1", "appServer", { x: 300, y: 120 }),
+    makeNode("sqlDb-1", "sqlDb", { x: 600, y: 120 }),
+  ],
+  edges: [makeEdge("client-1", "appServer-1"), makeEdge("appServer-1", "sqlDb-1")],
+  workload: { rps: 500, readRatio: 0.9 },
+  failed: [],
+});
+
+function nextId(nodes: readonly CompNode[], kind: NodeKind): string {
+  const used = nodes
+    .filter((n) => n.data.kind === kind)
+    .map((n) => Number(n.id.slice(kind.length + 1)))
+    .filter(Number.isFinite);
+  return `${kind}-${Math.max(0, ...used) + 1}`;
+}
+
+export const useDesignStore = create<DesignState>()((set, get) => {
+  const snapshot = (): Snapshot => ({ nodes: get().nodes, edges: get().edges });
+  const recorded = (): Timeline<Snapshot> => checkpoint(get().timeline, snapshot());
+  /** Applies a change and recomputes the simulation from the resulting design. */
+  const apply = (partial: Partial<Core & Pick<Actions, "timeline">>) =>
+    set((s) => ({ ...partial, ...derive({ ...s, ...partial }) }));
+
+  const initial = starter();
+  return {
+    ...initial,
+    running: false,
+    timeline: emptyTimeline<Snapshot>(),
+    ...derive(initial),
+
+    onNodesChange: (changes) => {
+      const removed = new Set(changes.getByType("remove").map((c) => c.id));
+      apply({
+        nodes: changes.applyTo(get().nodes),
+        failed: removed.size > 0 ? get().failed.filter((id) => !removed.has(id)) : get().failed,
+        ...(removed.size > 0 ? { timeline: recorded() } : {}),
+      });
+    },
+
+    onEdgesChange: (changes) => {
+      const nodeIds = new Set(get().nodes.map((n) => n.id));
+      const edgeById = new Map(get().edges.map((e) => [e.id, e]));
+      // Edges removed because their node was deleted are already part of that undo step.
+      const explicit = changes.getByType("remove").some((c) => {
+        const e = edgeById.get(c.id);
+        return e !== undefined && nodeIds.has(e.source) && nodeIds.has(e.target);
+      });
+      apply({
+        edges: changes.applyTo(get().edges),
+        ...(explicit ? { timeline: recorded() } : {}),
+      });
+    },
+
+    canConnect: ({ source, target }) => {
+      const { nodes, edges } = get();
+      if (!source || !target || source === target) return false;
+      if (edges.some((e) => e.source === source && e.target === target)) return false;
+      if (nodes.find((n) => n.id === target)?.data.kind === "client") return false;
+      return topoSort(toDesign(nodes, [...edges, makeEdge(source, target)])) !== null;
+    },
+
+    onConnect: (connection) => {
+      if (!get().canConnect(connection)) return;
+      apply({
+        edges: [...get().edges, makeEdge(connection.source, connection.target)],
+        timeline: recorded(),
+      });
+    },
+
+    addNode: (kind, position) => {
+      const { nodes } = get();
+      apply({ nodes: [...nodes, makeNode(nextId(nodes, kind), kind, position)], timeline: recorded() });
+    },
+
+    removeNode: (id) => {
+      const { nodes, edges, failed } = get();
+      apply({
+        nodes: nodes.filter((n) => n.id !== id),
+        edges: edges.filter((e) => e.source !== id && e.target !== id),
+        failed: failed.filter((f) => f !== id),
+        timeline: recorded(),
+      });
+    },
+
+    beginEdit: () => apply({ timeline: recorded() }),
+
+    updateConfig: (id, patch, record = true) => {
+      const clean: NodeConfig = {
+        ...(patch.replicas !== undefined && { replicas: clamp(Math.round(patch.replicas) || 1, 1, MAX_COUNT) }),
+        ...(patch.shards !== undefined && { shards: clamp(Math.round(patch.shards) || 1, 1, MAX_COUNT) }),
+        ...(patch.hitRatio !== undefined && { hitRatio: clamp(patch.hitRatio, 0, 1) }),
+      };
+      apply({
+        nodes: get().nodes.map((n) =>
+          n.id === id ? { ...n, data: { ...n.data, config: { ...n.data.config, ...clean } } } : n,
+        ),
+        ...(record ? { timeline: recorded() } : {}),
+      });
+    },
+
+    toggleFailed: (id) => {
+      const { failed } = get();
+      apply({ failed: failed.includes(id) ? failed.filter((f) => f !== id) : [...failed, id] });
+    },
+
+    setWorkload: (patch) => {
+      const { workload } = get();
+      apply({
+        workload: {
+          rps: clamp(patch.rps ?? workload.rps, 0, MAX_RPS),
+          readRatio: clamp(patch.readRatio ?? workload.readRatio, 0, 1),
+        },
+      });
+    },
+
+    setRunning: (running) => set({ running }),
+
+    undo: () => {
+      const step = undoStep(get().timeline, snapshot());
+      if (step) apply({ ...step.live, timeline: step.timeline });
+    },
+
+    redo: () => {
+      const step = redoStep(get().timeline, snapshot());
+      if (step) apply({ ...step.live, timeline: step.timeline });
+    },
+
+    reset: () => apply({ ...starter(), timeline: recorded() }),
+
+    exportDesign: () => {
+      const { nodes, edges, workload } = get();
+      return serializeDesign({
+        version: 1,
+        workload,
+        nodes: nodes.map((n) => ({
+          id: n.id,
+          kind: n.data.kind,
+          config: n.data.config,
+          position: { x: n.position.x, y: n.position.y },
+        })),
+        edges: edges.map((e) => ({ source: e.source, target: e.target })),
+      });
+    },
+
+    importDesign: (text) => {
+      const parsed = parseDesign(text);
+      if (!parsed.ok) return parsed.error;
+      const { nodes, edges, workload } = parsed.value;
+      if (topoSort({ nodes, edges }) === null) return "The design has a loop. Requests must flow one way.";
+      apply({
+        nodes: nodes.map((n) => makeNode(n.id, n.kind, n.position, n.config ?? {})),
+        edges: edges.map((e) => makeEdge(e.source, e.target)),
+        workload,
+        failed: [],
+        timeline: recorded(),
+      });
+      return null;
+    },
+  };
+});
