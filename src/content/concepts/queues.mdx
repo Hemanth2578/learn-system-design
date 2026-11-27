@@ -1,0 +1,73 @@
+export const lesson = {
+  title: "Message queues and streams",
+  summary: "Decouple producers from consumers, absorb bursts, and reason about backlog and delivery guarantees.",
+  order: 6,
+  minutes: 6,
+  prerequisites: ["concepts/scalability"],
+};
+
+# Message queues and streams
+
+A **message queue** sits between the code that produces work and the code that does it. The producer drops a message in and moves on, and consumers pull messages at their own pace. This gives you three things.
+
+- **Decoupling.** Producers and consumers can be deployed, scaled and fail independently.
+- **Burst absorption.** A traffic spike fills the queue instead of overloading the consumers.
+- **Work off the request path.** Sending an email or resizing an image no longer makes the user wait.
+
+## Backlog is the number to watch
+
+If messages arrive faster than consumers can process them, the queue grows. The queue does not fail. It builds a **backlog**, and the backlog is latency: a message at the back waits for everything ahead of it.
+
+<BacklogDemo />
+
+Once arrivals fall below capacity the backlog drains, and the drain time follows from simple arithmetic:
+
+```text
+drain time = backlog / (consumer capacity - arrival rate)
+```
+
+If consumers are slower than the steady arrival rate, the backlog grows forever. No burst is needed, and only more consumers or less work will fix it. A bounded queue with **backpressure**, where producers are slowed or rejected when it is full, protects the system from unbounded growth.
+
+## Queues and logs
+
+| | Queue | Log (stream) |
+| --- | --- | --- |
+| After a message is consumed | It is removed | It is kept for a retention period |
+| Replay old messages | No | Yes, by moving a consumer's position (offset) |
+| Several independent readers | Needs separate queues | Each reader tracks its own offset |
+| Ordering | Often best effort | Ordered within a partition, so related events share a key |
+
+Logs partition their data, which ties back to the partitioning lesson: ordering is guaranteed only inside one partition, so choose a key that keeps related events together.
+
+## Delivery guarantees
+
+- **At most once.** A message is never repeated, but it can be lost.
+- **At least once.** A message is never lost, but it can be delivered again, for example after a consumer crashes before acknowledging it.
+- **Exactly once.** Usually built from at-least-once delivery plus **idempotent** consumers, meaning processing the same message twice has the same effect as once.
+
+Because duplicates are normal, design handlers to be idempotent, for example by storing the ids of messages already handled.
+
+<Callout type="tip">
+  In the [playground](/playground), connect a client to a message queue, then to an app server. Send 3,000 writes per second. The user-facing latency stays low, and the results report a growing queue backlog because the consumer falls behind. Add replicas to the consumer to drain it.
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="A queue holds 18,000 messages. Consumers handle 1,200 per second in total, and new messages keep arriving at 500 per second. About how long until it is empty?"
+  options={["9 seconds", "26 seconds", "36 seconds", "It never empties"]}
+  answer={1}
+  explanation="The queue shrinks by 1,200 - 500 = 700 per second, and 18,000 / 700 is about 26 seconds."
+/>
+
+<Quiz
+  question="A system delivers each message at least once. What must the consumer do to avoid double effects, such as charging a customer twice?"
+  options={[
+    "Process messages faster than they arrive.",
+    "Make processing idempotent, so a repeated message has no extra effect.",
+    "Disable acknowledgements.",
+    "Use a bigger queue.",
+  ]}
+  answer={1}
+  explanation="Duplicates cannot be ruled out with at-least-once delivery, so handlers must tolerate them, for example by recording the ids of processed messages."
+/>

@@ -1,0 +1,74 @@
+export const lesson = {
+  title: "Caching",
+  summary: "Serve repeated reads from fast memory, choose what to evict, and keep cached data from going stale.",
+  order: 4,
+  minutes: 6,
+  prerequisites: ["concepts/scalability"],
+};
+
+# Caching
+
+A **cache** stores a copy of data in a place that is faster to read than its source, usually memory in front of a database. It works because real traffic is repetitive: a small fraction of the data gets most of the reads.
+
+## Why hit ratio matters
+
+The **hit ratio** is the share of requests the cache can answer. It decides both latency and how much load reaches the database.
+
+```text
+average latency = cache time + miss rate x database time
+                = 1 ms + 0.10 x 20 ms
+                = 3 ms          (at a 90% hit ratio)
+
+database load   = read rate x miss rate
+                = 10,000 per second x 0.10
+                = 1,000 per second
+```
+
+Going from 90% to 99% sounds small, but it cuts database load by another factor of ten.
+
+## Common patterns
+
+- **Cache-aside.** The application checks the cache, and on a miss reads the database and fills the cache. Simple, and the most common.
+- **Write-through.** Every write updates the cache and the database together, so reads of recent writes hit.
+- **Write-back.** Writes go to the cache first and are flushed to the database later. Fast, but data in the cache is lost if it fails before the flush.
+
+## Eviction
+
+A cache is smaller than the data, so it must drop something when it is full.
+
+<CacheDemo />
+
+- **LRU** evicts what was used longest ago. It is a strong default because recent use predicts near-future use.
+- **LFU** evicts what has been used least often. It protects genuinely popular entries from a burst of one-off reads, but is slow to adapt when popularity changes.
+- **FIFO** evicts the oldest entry regardless of use. It is cheap and usually the weakest.
+
+## Keeping data fresh
+
+Cached copies go stale when the source changes. The usual tools are a **time to live (TTL)**, after which the entry expires, and explicit invalidation, where a write deletes or updates the cached entry. A TTL is simple and bounded, while invalidation is more precise but easy to get wrong.
+
+Watch out for a **cache stampede**: a popular entry expires, and thousands of requests miss at once and hit the database together. Fixes include letting one request refill while others wait, and adding random jitter to TTLs so entries do not all expire at the same moment.
+
+<Callout type="tip">
+  In the [playground](/playground), build a client, app server and SQL database with 20 app servers at 10,000 reads per second. The database is overloaded. Put a cache between the app and the database and watch the database load fall.
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="Your cache has a 95% hit ratio and the app makes 5,000 reads per second. About how many reads per second reach the database?"
+  options={["25", "250", "500", "4,750"]}
+  answer={1}
+  explanation="The miss rate is 5%, and 5,000 x 0.05 = 250 reads per second."
+/>
+
+<Quiz
+  question="Which is usually the hardest part of caching to get right?"
+  options={[
+    "Choosing between LRU and FIFO.",
+    "Allocating enough memory.",
+    "Deciding when cached data is stale and must be refreshed or removed.",
+    "Reading from the cache.",
+  ]}
+  answer={2}
+  explanation="Eviction policies are a tuning detail. Invalidation is a correctness problem, because a wrong answer shows users out-of-date data."
+/>

@@ -1,0 +1,65 @@
+export const lesson = {
+  title: "Consistency and transactions",
+  summary: "What readers are promised when data is replicated, how quorums work, and what transactions protect against.",
+  order: 5,
+  minutes: 8,
+  prerequisites: ["concepts/replication"],
+};
+
+# Consistency and transactions
+
+Once data lives on several machines, two questions appear: what is a reader allowed to see, and what happens when several operations touch the same data at once?
+
+## A spectrum of promises
+
+| Model | Promise | Cost |
+| --- | --- | --- |
+| Eventual consistency | If writes stop, all copies converge | Readers may see old values for a while |
+| Read your writes | You always see your own updates | Some extra routing |
+| Linearizable ("strong") | The system behaves as if there is one copy and every operation takes effect at a single instant | Coordination on every operation, so higher latency, and less availability during network partitions |
+
+Stronger promises are easier to reason about and more expensive. Choose the weakest one your feature can tolerate. A like counter can be eventually consistent. A bank balance should not be.
+
+## Quorums
+
+Some systems, notably leaderless databases, write each value to several of N replicas and read from several. You choose **W**, the number of replicas that must confirm a write, and **R**, the number a read asks. The reader takes the newest answer.
+
+If **W + R is greater than N**, any set of R replicas must overlap any set of W replicas, so a read always reaches at least one replica with the latest write. If not, the read can miss it entirely.
+
+<QuorumDemo />
+
+Raising W or R makes you wait for more replicas, so latency rises and fewer failures are tolerated. Quorums are a way to tune that balance, not a free lunch. They also do not by themselves resolve concurrent writes to the same key, and techniques such as sloppy quorums trade the overlap guarantee for availability.
+
+## The CAP trade-off, plainly
+
+When the network splits the replicas into groups that cannot talk, a system must choose. It can refuse some requests to stay consistent, or keep answering and let the groups diverge. Outside of a partition you are not forced to choose, but you still trade latency against consistency.
+
+## Transactions
+
+A **transaction** groups several operations so they succeed or fail together. The classic promise is ACID: atomicity (all or nothing), consistency (invariants hold), isolation (concurrent transactions do not interfere), and durability (committed data survives crashes).
+
+Isolation is the subtle one. Weaker levels allow anomalies:
+
+| Anomaly | Example |
+| --- | --- |
+| Dirty read | You read another transaction's change before it commits, and it is rolled back |
+| Lost update | Two transactions read a counter, both add one, and one increment disappears |
+| Write skew | Two on-call doctors each check that someone else is on call, and both go off call |
+
+Serializable isolation prevents all of them, at a performance cost. Many databases default to a weaker level, so know which one yours uses.
+
+## Check your understanding
+
+<Quiz
+  question="With N = 5 replicas, which setting guarantees that a read sees the latest successful write?"
+  options={["W = 2, R = 2", "W = 3, R = 3", "W = 1, R = 4", "W = 2, R = 3"]}
+  answer={1}
+  explanation="W + R must exceed N. 3 + 3 = 6 is greater than 5. Option C gives 5, which equals N and is not enough, and the others give 4 and 5."
+/>
+
+<Quiz
+  question="Two transactions each read the same counter, add one, and write it back. One increment is lost. What is this anomaly called?"
+  options={["Dirty read", "Lost update", "Write skew", "Phantom read"]}
+  answer={1}
+  explanation="Both wrote a value based on the same stale read, so the second write overwrote the first. Atomic increments or stronger isolation prevent it."
+/>

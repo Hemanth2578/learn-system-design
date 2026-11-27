@@ -1,0 +1,66 @@
+export const lesson = {
+  title: "Replication",
+  summary: "Keep copies of your data on several machines, and understand what replication lag does to readers.",
+  order: 2,
+  minutes: 7,
+  prerequisites: ["concepts/scalability"],
+};
+
+# Replication
+
+**Replication** means keeping a copy of the same data on more than one machine. It buys you three things: the service survives a machine failure, reads can be spread over many copies, and a copy can sit close to users in another region.
+
+## Single-leader replication
+
+The most common design has one **leader** (also called primary). All writes go to the leader, which records them in an ordered log. **Followers** read that log and apply the same changes in the same order. Reads can go to any copy.
+
+The hard part is deciding when a write counts as done.
+
+| Mode | The leader acknowledges a write when... | Trade-off |
+| --- | --- | --- |
+| Asynchronous | it has written locally | Fast, but a follower may be behind, and a crash can lose acknowledged writes. |
+| Semi-synchronous | one follower also has it | A current copy always exists. Slower by the fastest follower's lag. |
+| Synchronous | every follower has it | No copy is behind, but one slow or dead follower stalls every write. |
+
+<ReplicationDemo />
+
+## What replication lag does to readers
+
+With asynchronous replication, followers are **eventually consistent**: if writes stop, all copies converge. In the meantime readers can see odd things.
+
+- **Read your own writes.** You post a comment, reload, and it is gone, because the reload was served by a follower that has not caught up. A common fix is to read from the leader for data the user just changed, or for a short time after they write.
+- **Monotonic reads.** You see a fresh value, refresh, and see an older one, because the second read hit a more delayed follower. Pinning each user to one follower avoids this.
+
+## Failover
+
+When the leader dies, a follower must be promoted. This is harder than it sounds. With asynchronous replication the new leader may be missing the old leader's last acknowledged writes. If the old leader comes back believing it is still in charge, you can end up with two leaders accepting writes, called **split brain**. Real systems use a consensus protocol or a lease to make sure only one leader exists at a time.
+
+<Callout type="note">
+  Other layouts exist. Multi-leader setups accept writes in several places and must resolve conflicting edits. Leaderless setups send each write to several replicas and rely on quorums, which the consistency lesson covers.
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="A user updates their profile photo, reloads the page, and still sees the old one. What is the most likely cause?"
+  options={[
+    "The reload was served by a follower that had not yet applied the write.",
+    "The leader rejected the write.",
+    "The database has run out of disk space.",
+    "The load balancer dropped the request.",
+  ]}
+  answer={0}
+  explanation="This is a read-your-writes violation caused by replication lag. Reading recently written data from the leader fixes it."
+/>
+
+<Quiz
+  question="Which replication mode risks losing a write that the client was told succeeded?"
+  options={[
+    "Synchronous, because it waits for every follower.",
+    "Asynchronous, because the leader can acknowledge before any follower has the write and then fail.",
+    "Semi-synchronous, because it always waits for two followers.",
+    "None of them. Acknowledged writes are always durable.",
+  ]}
+  answer={1}
+  explanation="If the leader acknowledges and crashes before any follower receives the write, promoting a follower loses it. Waiting for at least one follower closes that gap."
+/>

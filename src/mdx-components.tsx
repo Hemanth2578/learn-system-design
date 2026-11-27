@@ -3,6 +3,12 @@ import Link from "next/link";
 import type { ComponentProps } from "react";
 import { Callout } from "@/components/learn/Callout";
 import { Quiz } from "@/components/learn/Quiz";
+import { BacklogDemo } from "@/components/learn/widgets/BacklogDemo";
+import { CacheDemo } from "@/components/learn/widgets/CacheDemo";
+import { PartitionDemo } from "@/components/learn/widgets/PartitionDemo";
+import { QuorumDemo } from "@/components/learn/widgets/QuorumDemo";
+import { ReplicationDemo } from "@/components/learn/widgets/ReplicationDemo";
+import { ScalingDemo } from "@/components/learn/widgets/ScalingDemo";
 
 function Anchor({ href = "", ...props }: ComponentProps<"a">) {
   const className = "text-sky-700 underline hover:no-underline dark:text-sky-400";
@@ -33,6 +39,12 @@ const components: MDXComponents = {
   a: Anchor,
   Callout,
   Quiz,
+  ScalingDemo,
+  ReplicationDemo,
+  PartitionDemo,
+  CacheDemo,
+  QuorumDemo,
+  BacklogDemo,
 };
 
 export function useMDXComponents(): MDXComponents {

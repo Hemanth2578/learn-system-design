@@ -1,5 +1,10 @@
 import type { ComponentType } from "react";
 import { makeSummary, validateCatalog, type LessonSummary, type Track } from "@/lib/lessons";
+import * as caching from "./concepts/caching.mdx";
+import * as consistency from "./concepts/consistency.mdx";
+import * as partitioning from "./concepts/partitioning.mdx";
+import * as queues from "./concepts/queues.mdx";
+import * as replication from "./concepts/replication.mdx";
 import * as scalability from "./concepts/scalability.mdx";
 
 export interface LessonEntry {
@@ -19,7 +24,14 @@ function entry(track: Track, slug: string, module: unknown): LessonEntry {
 }
 
 // To add a lesson: create the .mdx file, export `lesson`, then list it here.
-export const ENTRIES: readonly LessonEntry[] = [entry("concepts", "scalability", scalability)];
+export const ENTRIES: readonly LessonEntry[] = [
+  entry("concepts", "scalability", scalability),
+  entry("concepts", "replication", replication),
+  entry("concepts", "partitioning", partitioning),
+  entry("concepts", "caching", caching),
+  entry("concepts", "consistency", consistency),
+  entry("concepts", "queues", queues),
+];
 
 export const LESSONS: readonly LessonSummary[] = ENTRIES.map((e) => e.summary);
 

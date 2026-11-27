@@ -1,0 +1,69 @@
+export const lesson = {
+  title: "Partitioning (sharding)",
+  summary: "Split data across machines when one cannot hold it or serve its writes, and avoid hot spots.",
+  order: 3,
+  minutes: 7,
+  prerequisites: ["concepts/scalability"],
+};
+
+# Partitioning (sharding)
+
+Replication copies the same data to many machines. **Partitioning** does something different: it splits the data so that each machine holds only a slice. You need it when the data no longer fits on one machine, or when one machine cannot keep up with the write rate. A single-leader database can add read replicas, but all writes still go through one leader. Partitions give you one leader per slice.
+
+In practice the two are combined: each partition is itself replicated.
+
+## Choosing a partition for a key
+
+| Strategy | How it works | Good at | Weak at |
+| --- | --- | --- | --- |
+| Key range | Keys are split into sorted ranges, such as A to F, G to M | Range queries and scans over neighbouring keys | Skew: if the keys cluster, so does the load. A timestamp key sends every new write to the newest range. |
+| Hash of the key | A hash function maps the key to a partition | Spreading load evenly | Range queries must ask every partition, because neighbours are scattered |
+
+<PartitionDemo />
+
+## Hot keys
+
+Even a perfect hash cannot split a single key. If one celebrity account gets most of the traffic, one partition takes it all, and adding partitions changes nothing.
+
+A common workaround is **salting**: store the hot key as several sub-keys such as celebrity#0 to celebrity#7 and write to one at random. That spreads the writes, but a read must now query all the sub-keys and combine them. Use it only for the few keys that need it.
+
+## Rebalancing
+
+Data grows and machines come and go, so partitions must move. A tempting scheme is `hash(key) mod N`, where N is the number of machines. It is a trap: when N changes from 4 to 5, most keys map somewhere new, so most of the data has to move. Safer approaches:
+
+- Create many more partitions than machines, and move whole partitions between machines when you add one.
+- Use **consistent hashing**, where adding a machine only takes a small slice from its neighbours.
+
+## Finding the right partition
+
+A client needs to know where a key lives. Options are a routing tier that knows the layout, any node that forwards the request, or a client that has the layout itself. The layout is usually kept in a coordination service so that everyone agrees.
+
+<Callout type="tip">
+  Open the [playground](/playground) and replace the single SQL database with a NoSQL database set to 4 shards. Send 3,000 writes per second and compare it with one SQL database.
+</Callout>
+
+## Check your understanding
+
+<Quiz
+  question="You partition by hash(key) mod N and grow from 4 machines to 5. Roughly what happens to the data?"
+  options={[
+    "Nothing moves, because the hash is stable.",
+    "About one in five keys moves.",
+    "Most keys move to a different machine.",
+    "Only keys on the new machine are affected.",
+  ]}
+  answer={2}
+  explanation="The result of 'mod N' changes for most keys when N changes, so most data moves. Fixed partitions or consistent hashing avoid this."
+/>
+
+<Quiz
+  question="A time-series table is range-partitioned by timestamp. Why do writes pile up on one partition?"
+  options={[
+    "Old partitions are locked.",
+    "New data always has the newest timestamp, so it all lands in the newest range.",
+    "Range partitioning cannot store numbers.",
+    "The hash of a timestamp is always the same.",
+  ]}
+  answer={1}
+  explanation="Sequential keys concentrate writes at one end of the key range. Prefixing the key with something that varies, such as a sensor id, spreads them."
+/>
