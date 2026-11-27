@@ -30,15 +30,15 @@ export function ScalingDemo() {
       <Meter label="Server load" fraction={Math.min(utilization, 1)} text={`${Math.round(utilization * 100)}%`} tone={tone} />
       <dl className="grid grid-cols-3 gap-2 text-sm" aria-live="polite">
         <div>
-          <dt className="text-xs text-zinc-500">Failed requests</dt>
+          <dt className="text-xs text-zinc-600 dark:text-zinc-400">Failed requests</dt>
           <dd className="text-lg font-semibold tabular-nums">{(result.errorRate * 100).toFixed(0)}%</dd>
         </div>
         <div>
-          <dt className="text-xs text-zinc-500">Typical latency</dt>
+          <dt className="text-xs text-zinc-600 dark:text-zinc-400">Typical latency</dt>
           <dd className="text-lg font-semibold tabular-nums">{fmtMs(result.p50Ms)}</dd>
         </div>
         <div>
-          <dt className="text-xs text-zinc-500">Slowest 1% latency</dt>
+          <dt className="text-xs text-zinc-600 dark:text-zinc-400">Slowest 1% latency</dt>
           <dd className="text-lg font-semibold tabular-nums">{fmtMs(result.p99Ms)}</dd>
         </div>
       </dl>

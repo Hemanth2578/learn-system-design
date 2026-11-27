@@ -19,7 +19,10 @@ export function LessonNav({ lessons }: { lessons: readonly LessonSummary[] }) {
   const grouped = lessonsByTrack(lessons);
 
   return (
-    <nav aria-label="Lessons" className="w-64 shrink-0 space-y-6 overflow-y-auto border-r border-zinc-200 p-4 dark:border-zinc-800">
+    <nav
+      aria-label="Lessons"
+      className="max-h-72 w-full shrink-0 space-y-6 overflow-y-auto border-b border-zinc-200 p-4 md:max-h-none md:w-64 md:border-b-0 md:border-r dark:border-zinc-800"
+    >
       <Link href="/learn" className="block text-sm font-semibold hover:underline">
         All lessons
       </Link>
@@ -27,7 +30,7 @@ export function LessonNav({ lessons }: { lessons: readonly LessonSummary[] }) {
         const { done, total } = trackProgress(lessons, track, completed);
         return (
           <section key={track} aria-labelledby={`nav-${track}`}>
-            <h2 id={`nav-${track}`} className="mb-2 flex justify-between text-xs font-semibold uppercase tracking-wide text-zinc-500">
+            <h2 id={`nav-${track}`} className="mb-2 flex justify-between text-xs font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
               {TRACK_TITLES[track]}
               {total > 0 && (
                 <span className="font-normal tabular-nums normal-case">
@@ -36,7 +39,7 @@ export function LessonNav({ lessons }: { lessons: readonly LessonSummary[] }) {
               )}
             </h2>
             {grouped[track].length === 0 ? (
-              <p className="text-sm text-zinc-500">Coming soon.</p>
+              <p className="text-sm text-zinc-600 dark:text-zinc-400">Coming soon.</p>
             ) : (
               <ol className="space-y-1">
                 {grouped[track].map((lesson) => {
@@ -51,7 +54,7 @@ export function LessonNav({ lessons }: { lessons: readonly LessonSummary[] }) {
                         className="flex items-start justify-between gap-2 rounded px-2 py-1 text-sm hover:bg-zinc-100 aria-[current=page]:bg-sky-100 aria-[current=page]:font-medium dark:hover:bg-zinc-900 dark:aria-[current=page]:bg-sky-950"
                       >
                         <span>{lesson.title}</span>
-                        <span className="shrink-0 text-xs text-zinc-500">
+                        <span className="shrink-0 text-xs text-zinc-600 dark:text-zinc-400">
                           {isDone ? "Done" : blocked ? "Needs earlier lessons" : ""}
                         </span>
                       </Link>

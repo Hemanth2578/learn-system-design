@@ -52,7 +52,7 @@ export function ReplicationDemo() {
         <button
           type="button"
           onClick={() => setWrites((w) => [...w, { t: now, version: w.length + 1 }])}
-          className="rounded border border-sky-600 bg-sky-600 px-3 py-1 text-sm text-white focus-visible:outline-2 focus-visible:outline-sky-500"
+          className="rounded border border-sky-700 bg-sky-700 px-3 py-1 text-sm text-white focus-visible:outline-2 focus-visible:outline-sky-500"
         >
           Write a new value
         </button>

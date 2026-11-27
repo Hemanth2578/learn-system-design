@@ -49,7 +49,7 @@ export function Toolbar() {
         type="button"
         aria-pressed={running}
         onClick={() => setRunning(!running)}
-        className={`${button} font-medium aria-pressed:border-sky-600 aria-pressed:bg-sky-600 aria-pressed:text-white`}
+        className={`${button} font-medium aria-pressed:border-sky-700 aria-pressed:bg-sky-700 aria-pressed:text-white`}
       >
         {running ? "Stop" : "Run simulation"}
       </button>

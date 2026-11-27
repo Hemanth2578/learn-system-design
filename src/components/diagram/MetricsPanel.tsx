@@ -17,7 +17,7 @@ const SEVERITY_LABEL = { error: "Error", warning: "Warning", info: "Tip" } as co
 function Stat({ label, value, bad = false }: { label: string; value: string; bad?: boolean }) {
   return (
     <div className="rounded border border-zinc-200 p-2 dark:border-zinc-800">
-      <dt className="text-xs text-zinc-500">{label}</dt>
+      <dt className="text-xs text-zinc-600 dark:text-zinc-400">{label}</dt>
       <dd className={`text-lg font-semibold tabular-nums ${bad ? "text-red-600 dark:text-red-400" : ""}`}>{value}</dd>
     </div>
   );
@@ -30,7 +30,7 @@ function Workload() {
 
   return (
     <section aria-labelledby="workload-heading" className="space-y-3">
-      <h2 id="workload-heading" className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+      <h2 id="workload-heading" className="text-xs font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
         Workload
       </h2>
       <label className="block text-sm">
@@ -78,7 +78,7 @@ function Results() {
   const nodes = useDesignStore((s) => s.nodes);
 
   if (!running) {
-    return <p className="text-xs text-zinc-500">Press Run to send traffic through the design.</p>;
+    return <p className="text-xs text-zinc-600 dark:text-zinc-400">Press Run to send traffic through the design.</p>;
   }
   if (!result.ok) {
     return (
@@ -90,7 +90,7 @@ function Results() {
   const bottleneck = nodes.find((n) => n.id === result.bottleneckId);
   return (
     <section aria-labelledby="results-heading" className="space-y-3">
-      <h2 id="results-heading" className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+      <h2 id="results-heading" className="text-xs font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
         Results
       </h2>
       <dl aria-live="polite" className="grid grid-cols-2 gap-2">
@@ -117,10 +117,10 @@ function Results() {
 
 function Issues() {
   const issues = useDesignStore((s) => s.issues);
-  if (issues.length === 0) return <p className="text-xs text-zinc-500">No design issues found.</p>;
+  if (issues.length === 0) return <p className="text-xs text-zinc-600 dark:text-zinc-400">No design issues found.</p>;
   return (
     <section aria-labelledby="issues-heading">
-      <h2 id="issues-heading" className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+      <h2 id="issues-heading" className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
         Design review
       </h2>
       <ul className="space-y-1.5 text-sm">
@@ -136,7 +136,10 @@ function Issues() {
 
 export function MetricsPanel() {
   return (
-    <aside aria-label="Workload and results" className="w-72 shrink-0 space-y-6 overflow-y-auto border-l border-zinc-200 p-3 dark:border-zinc-800">
+    <aside
+      aria-label="Workload and results"
+      className="order-3 w-full shrink-0 space-y-6 overflow-y-auto border-t border-zinc-200 p-3 lg:w-72 lg:border-l lg:border-t-0 dark:border-zinc-800"
+    >
       <RubricPanel />
       <Workload />
       <Results />

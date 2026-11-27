@@ -17,7 +17,7 @@ export function RubricPanel() {
 
   return (
     <section aria-labelledby="rubric-heading" className="space-y-3">
-      <h2 id="rubric-heading" className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+      <h2 id="rubric-heading" className="text-xs font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
         Design checks
       </h2>
       <p aria-live="polite" className="text-sm">
@@ -40,7 +40,7 @@ export function RubricPanel() {
               {r.passed ? "Pass" : "Fix"}
             </span>
             {r.label}
-            <p className="mt-0.5 text-xs text-zinc-500">{r.detail}</p>
+            <p className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-400">{r.detail}</p>
             {!r.passed && <p className="mt-0.5 text-xs text-zinc-700 dark:text-zinc-300">Hint: {r.hint}</p>}
           </li>
         ))}
@@ -53,7 +53,7 @@ export function RubricPanel() {
           Show a sample solution
         </button>
       </div>
-      <p className="text-xs text-zinc-500">Undo restores your design after either button.</p>
+      <p className="text-xs text-zinc-600 dark:text-zinc-400">Undo restores your design after either button.</p>
     </section>
   );
 }

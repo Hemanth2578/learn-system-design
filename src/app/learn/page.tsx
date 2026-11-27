@@ -5,7 +5,7 @@ import { LESSONS } from "@/content/registry";
 import { TRACKS, TRACK_TITLES, lessonHref, lessonsByTrack } from "@/lib/lessons";
 
 export const metadata: Metadata = {
-  title: "Learn | System Design Lab",
+  title: "Learn",
   description: "Concept lessons and case studies on system design, with a playground to test your ideas.",
 };
 
@@ -28,7 +28,7 @@ export default function LearnPage() {
             {TRACK_TITLES[track]}
           </h2>
           {grouped[track].length === 0 ? (
-            <p className="text-sm text-zinc-500">Coming soon.</p>
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">Coming soon.</p>
           ) : (
             <ul className="space-y-3">
               {grouped[track].map((lesson) => (
@@ -37,7 +37,7 @@ export default function LearnPage() {
                     {lesson.title}
                   </Link>
                   <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{lesson.summary}</p>
-                  <p className="mt-1 text-xs text-zinc-500">{lesson.minutes} min read</p>
+                  <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">{lesson.minutes} min read</p>
                 </li>
               ))}
             </ul>

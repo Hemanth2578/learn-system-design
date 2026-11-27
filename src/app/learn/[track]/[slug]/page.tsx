@@ -1,9 +1,13 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
 import { LessonFooter, PrerequisiteNotice } from "@/components/learn/LessonActions";
 import { ENTRIES, LESSONS, findEntry } from "@/content/registry";
 import { lessonHref, neighbours, type LessonSummary } from "@/lib/lessons";
+
+// Every real lesson is prerendered by generateStaticParams. An unknown lesson renders on request,
+// where notFound() runs before the response starts, so it gets a real 404 status. That means the
+// route cannot also promise an instant shell for unlisted paths, so the check is switched off.
+export const instant = false;
 
 export function generateStaticParams() {
   return ENTRIES.map((e) => ({ track: e.summary.track, slug: e.summary.slug }));
@@ -13,21 +17,12 @@ export async function generateMetadata({ params }: PageProps<"/learn/[track]/[sl
   const { track, slug } = await params;
   const entry = findEntry(track, slug);
   if (!entry) return {};
-  return { title: `${entry.summary.title} | System Design Lab`, description: entry.summary.summary };
+  return { title: entry.summary.title, description: entry.summary.summary };
 }
 
 const toLink = (l: LessonSummary | null) => (l ? { title: l.title, href: lessonHref(l) } : null);
 
-export default function LessonPage({ params }: PageProps<"/learn/[track]/[slug]">) {
-  // Reading params inside Suspense keeps the page shell instantly navigable.
-  return (
-    <Suspense fallback={<p className="text-sm text-zinc-500">Loading lesson...</p>}>
-      <Lesson params={params} />
-    </Suspense>
-  );
-}
-
-async function Lesson({ params }: Pick<PageProps<"/learn/[track]/[slug]">, "params">) {
+export default async function LessonPage({ params }: PageProps<"/learn/[track]/[slug]">) {
   const { track, slug } = await params;
   const entry = findEntry(track, slug);
   if (!entry) notFound();
@@ -36,7 +31,7 @@ async function Lesson({ params }: Pick<PageProps<"/learn/[track]/[slug]">, "para
   const { prev, next } = neighbours(LESSONS, summary.id);
   return (
     <article>
-      <p className="mb-2 text-sm text-zinc-500">{summary.minutes} min read</p>
+      <p className="mb-2 text-sm text-zinc-600 dark:text-zinc-400">{summary.minutes} min read</p>
       <PrerequisiteNotice lesson={summary} all={LESSONS} />
       <Content />
       <LessonFooter id={summary.id} prev={toLink(prev)} next={toLink(next)} />

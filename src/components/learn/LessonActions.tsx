@@ -24,7 +24,7 @@ export function PrerequisiteNotice({ lesson, all }: { lesson: LessonSummary; all
       {missing.map((l, i) => (
         <span key={l.id}>
           {i > 0 && ", "}
-          <Link href={lessonHref(l)} className={link}>
+          <Link href={lessonHref(l)} className="text-sky-700 underline underline-offset-2 hover:no-underline dark:text-sky-400">
             {l.title}
           </Link>
         </span>

@@ -20,7 +20,7 @@ export function QuorumDemo() {
       <Slider label="Replicas (N)" value={n} min={1} max={7} onChange={setN} />
       <Slider label="Write goes to W replicas before it succeeds" value={w} min={1} max={n} onChange={setW} />
       <Slider label="Read asks R replicas and keeps the newest answer" value={r} min={1} max={n} onChange={setR} />
-      <p className="text-xs text-zinc-500">
+      <p className="text-xs text-zinc-600 dark:text-zinc-400">
         Worst case: the write landed on the first {w} replica{w === 1 ? "" : "s"}, and the read asks the last {r}.
       </p>
       <ul className="grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-2" aria-label="Replicas">

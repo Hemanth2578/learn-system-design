@@ -3,7 +3,7 @@ import { useId, type ReactNode } from "react";
 export function WidgetFrame({ title, children }: { title: string; children: ReactNode }) {
   return (
     <figure role="group" aria-label={title} className="my-6 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
-      <figcaption className="mb-3 text-xs font-semibold uppercase tracking-wide text-zinc-500">{title}</figcaption>
+      <figcaption className="mb-3 text-xs font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">{title}</figcaption>
       <div className="space-y-4">{children}</div>
     </figure>
   );
@@ -58,7 +58,7 @@ export function Choice<T extends string>({ label, value, options, onChange }: Ch
         {options.map((o) => (
           <label
             key={o.value}
-            className="cursor-pointer rounded border border-zinc-300 px-3 py-1 has-[:checked]:border-sky-600 has-[:checked]:bg-sky-600 has-[:checked]:text-white has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-sky-500 dark:border-zinc-700"
+            className="cursor-pointer rounded border border-zinc-300 px-3 py-1 has-[:checked]:border-sky-700 has-[:checked]:bg-sky-700 has-[:checked]:text-white has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-sky-500 dark:border-zinc-700"
           >
             <input
               type="radio"

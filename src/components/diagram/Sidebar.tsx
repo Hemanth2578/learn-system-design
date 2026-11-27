@@ -16,11 +16,11 @@ function Palette() {
 
   return (
     <section aria-labelledby="palette-heading">
-      <h2 id="palette-heading" className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+      <h2 id="palette-heading" className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
         Components
       </h2>
-      <p className="mb-2 text-xs text-zinc-500">Drag onto the canvas, or press to add.</p>
-      <ul className="grid grid-cols-1 gap-1.5">
+      <p className="mb-2 text-xs text-zinc-600 dark:text-zinc-400">Drag onto the canvas, or press to add.</p>
+      <ul className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-1">
         {CATALOG.map((entry) => (
           <li key={entry.kind}>
             <button
@@ -55,7 +55,7 @@ function Properties() {
   if (!selected && selectedEdge) {
     return (
       <section aria-labelledby="edge-heading" className="space-y-3">
-        <h2 id="edge-heading" className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+        <h2 id="edge-heading" className="text-xs font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
           Connection
         </h2>
         <p className="text-xs text-zinc-600 dark:text-zinc-400">
@@ -80,7 +80,7 @@ function Properties() {
   }
 
   if (!selected) {
-    return <p className="text-xs text-zinc-500">Select a component or connection to edit it, or press Backspace to delete it.</p>;
+    return <p className="text-xs text-zinc-600 dark:text-zinc-400">Select a component or connection to edit it, or press Backspace to delete it.</p>;
   }
   const { kind, config } = selected.data;
   const entry = catalogEntry(kind);
@@ -88,7 +88,7 @@ function Properties() {
 
   return (
     <section aria-labelledby="props-heading" className="space-y-3">
-      <h2 id="props-heading" className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+      <h2 id="props-heading" className="text-xs font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
         {entry.label} <span className="font-normal normal-case">({selected.id})</span>
       </h2>
       <p className="text-xs text-zinc-600 dark:text-zinc-400">{entry.blurb}</p>
@@ -161,7 +161,10 @@ function Properties() {
 
 export function Sidebar() {
   return (
-    <aside aria-label="Components and properties" className="w-60 shrink-0 space-y-6 overflow-y-auto border-r border-zinc-200 p-3 dark:border-zinc-800">
+    <aside
+      aria-label="Components and properties"
+      className="order-2 w-full shrink-0 space-y-6 overflow-y-auto border-t border-zinc-200 p-3 lg:order-1 lg:w-60 lg:border-r lg:border-t-0 dark:border-zinc-800"
+    >
       <Palette />
       <Properties />
     </aside>

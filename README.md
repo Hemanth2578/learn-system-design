@@ -1,36 +1,80 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# System Design Lab
 
-## Getting Started
+An interactive web app for learning system design. Read short lessons, then drag components onto a canvas and watch the design handle traffic, fail, and recover.
 
-First, run the development server:
+- **6 concept lessons** with interactive widgets: scalability, replication, partitioning, caching, consistency, queues.
+- **3 case studies** (URL shortener, news feed, chat system) with a back-of-envelope estimate, a guided canvas, and a rubric that checks your design.
+- **A traffic simulator** behind a drag-and-drop canvas: utilisation, latency, errors, queue backlog, and failure injection.
+
+All lesson text is original. It covers the same topics as books such as *Designing Data-Intensive Applications* and *Grokking the System Design Interview*, which are recommended reading and are not copied here.
+
+## Run it
+
+Requires Node 20 or newer.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev        # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+| Command | What it does |
+| --- | --- |
+| `npm run build` / `npm start` | Production build and server |
+| `npm run typecheck` | TypeScript, no emit |
+| `npm run lint` | ESLint |
+| `npm test` | Unit tests (Vitest) |
+| `npm run test:coverage` | Unit tests with an 80% coverage gate on `src/sim` |
+| `npm run e2e` | End-to-end and accessibility tests (Playwright) against a production build |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+For the end-to-end tests, either install Playwright's browser once with `npx playwright install chromium`, or point at an installed Chrome with `PW_CHANNEL=chrome npm run e2e`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## How it is laid out
 
-## Learn More
+```text
+src/
+  sim/            The simulation engine. Pure TypeScript: no React, no I/O.
+                  simulate, validate, rubric, serialize (zod), timeline (undo)
+  lib/            Lesson catalog and progress storage, plus one model per lesson widget (lib/widgets)
+  content/        Lessons (.mdx), the lesson registry, and the case-study configs (studies.ts)
+  components/
+    diagram/      The React Flow canvas, zustand store, and panels
+    learn/        Lesson navigation, quiz, callout, and widgets
+  app/            Routes: /, /learn, /learn/[track]/[slug], /playground, /design/[study]
+e2e/              Playwright specs
+```
 
-To learn more about Next.js, take a look at the following resources:
+The simulator is a deterministic steady-state model, not a benchmark. Capacities and latencies in `src/sim/models.ts` are round numbers chosen to teach which component fails first. A request follows one path, so fan-out is not modelled, and the lessons say so where it matters.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Add a lesson
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. Create `src/content/concepts/<slug>.mdx` (or `case-studies/`). Start it with the metadata export:
 
-## Deploy on Vercel
+   ```mdx
+   export const lesson = {
+     title: "Replication",
+     summary: "One sentence shown on cards and in search results.",
+     order: 2,
+     minutes: 7,
+     prerequisites: ["concepts/scalability"],
+   };
+   ```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+2. Import it and add one line in `src/content/registry.ts`.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The build fails with a readable message if the metadata is invalid, an order number repeats, a prerequisite does not exist, or prerequisites form a cycle. Inside MDX, `Callout`, `Quiz`, `StudyLink` and the widgets (`ScalingDemo`, `ReplicationDemo`, ...) are available without imports. Avoid a bare `<` or `{` in prose, because MDX reads them as code.
+
+## Add a case study
+
+1. Write the lesson `.mdx` as above, ending with `<StudyLink id="your-study">Design it on the canvas</StudyLink>`.
+2. Add a config in `src/content/studies.ts`: a starter design, a sample solution, and a list of rubric checks (capacity, headroom, required components, shards, no single point of failure, surviving a loss, no backlog).
+3. `npm test` checks that the sample solution passes every check and that the starter fails at least half, so the rubric cannot drift away from the engine.
+
+## Deploy
+
+The app is a standard Next.js app and deploys to Vercel with no special configuration.
+
+1. Import the repository in Vercel (framework preset: Next.js). The defaults for install and build commands work.
+2. Set `NEXT_PUBLIC_SITE_URL` to the production URL, for example `https://your-domain.example`. It feeds canonical links, the sitemap and `robots.txt`.
+3. Deploy. Every lesson and study is prerendered, and unknown URLs return a real 404.
+
+User progress is stored in the browser (`localStorage`). There is no database and there are no accounts.

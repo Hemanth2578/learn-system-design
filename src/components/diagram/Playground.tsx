@@ -48,7 +48,7 @@ function Canvas() {
   };
 
   return (
-    <div className="relative min-w-0 flex-1" aria-label="Design canvas">
+    <div id="main" tabIndex={-1} className="relative order-1 h-[70vh] min-w-0 outline-none lg:order-2 lg:h-auto lg:flex-1" aria-label="Design canvas">
       <ReactFlow<CompNode>
         nodes={nodes}
         edges={shownEdges}
@@ -62,11 +62,12 @@ function Canvas() {
         onDrop={onDrop}
         deleteKeyCode={["Backspace", "Delete"]}
         fitView
-        fitViewOptions={{ maxZoom: 1, padding: 0.3 }}
+        // On a phone, fitting the whole design makes the text unreadable, so stop at a legible zoom and let people pan.
+        fitViewOptions={{ maxZoom: 1, minZoom: 0.7, padding: 0.15 }}
       >
         <Background />
         <Controls />
-        <MiniMap pannable zoomable />
+        <MiniMap pannable zoomable className="hidden! sm:block!" />
       </ReactFlow>
     </div>
   );
@@ -83,9 +84,9 @@ export function Playground({ study }: { study?: StudyConfig }) {
 
   return (
     <ReactFlowProvider>
-      <div className="flex h-dvh flex-col">
+      <div className="flex min-h-dvh flex-col lg:h-dvh">
         <Toolbar />
-        <div className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
           <Sidebar />
           <Canvas />
           <MetricsPanel />

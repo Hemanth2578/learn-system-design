@@ -4,7 +4,10 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   pageExtensions: ["ts", "tsx", "md", "mdx"],
   cacheComponents: true,
-  partialPrefetching: true,
+  // With partial prefetching on, an unknown lesson URL is answered from a prerendered shell with a
+  // 200 status and only then shows "not found" (a soft 404). Off, unknown URLs get a real 404.
+  // Every valid lesson and study is still prerendered. Revisit when Next makes it the only mode.
+  partialPrefetching: false,
   turbopack: {
     rules: {
       "*.css": {
