@@ -2,9 +2,16 @@ import { useId, type ReactNode } from "react";
 
 export function WidgetFrame({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <figure role="group" aria-label={title} className="my-6 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
-      <figcaption className="mb-3 text-xs font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">{title}</figcaption>
-      <div className="space-y-4">{children}</div>
+    <figure
+      role="group"
+      aria-label={title}
+      className="my-8 overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50/70 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/50"
+    >
+      <div className="h-1 bg-gradient-to-r from-sky-500 to-violet-500" aria-hidden="true" />
+      <div className="p-5">
+        <figcaption className="mb-4 text-xs font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">{title}</figcaption>
+        <div className="space-y-4">{children}</div>
+      </div>
     </figure>
   );
 }

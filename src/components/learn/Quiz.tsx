@@ -18,7 +18,7 @@ export function Quiz({ question, options, answer, explanation }: QuizProps) {
 
   return (
     <form
-      className="my-6 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
+      className="my-6 rounded-xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/40"
       onSubmit={(e) => {
         e.preventDefault();
         if (selected !== null) setChecked(true);
@@ -28,7 +28,7 @@ export function Quiz({ question, options, answer, explanation }: QuizProps) {
         <legend className="mb-3 font-medium">{question}</legend>
         <div className="space-y-2">
           {options.map((option, i) => (
-            <label key={option} className="flex cursor-pointer items-start gap-2 text-sm">
+            <label key={option} className="flex cursor-pointer items-start gap-3 rounded-lg border border-zinc-200 px-3 py-2 text-sm transition-colors hover:border-sky-400 hover:bg-sky-50 has-[:checked]:border-sky-600 has-[:checked]:bg-sky-50 dark:border-zinc-800 dark:hover:bg-zinc-900 dark:has-[:checked]:bg-sky-950/60">
               <input
                 type="radio"
                 name={name}
@@ -47,7 +47,7 @@ export function Quiz({ question, options, answer, explanation }: QuizProps) {
       <button
         type="submit"
         disabled={selected === null}
-        className="mt-4 rounded border border-zinc-300 px-3 py-1 text-sm hover:border-sky-500 focus-visible:outline-2 focus-visible:outline-sky-500 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-700"
+        className="mt-4 rounded-lg bg-sky-700 px-4 py-1.5 text-sm font-medium text-white transition-colors hover:bg-sky-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500 disabled:cursor-not-allowed disabled:opacity-40"
       >
         Check answer
       </button>

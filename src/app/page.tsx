@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { LevelBadge } from "@/components/learn/LevelBadge";
 import { LESSONS } from "@/content/registry";
 import { LEVELS, LEVEL_TITLES, groupByLevel, lessonHref, lessonsByTrack } from "@/lib/lessons";
 import { SITE_NAME } from "@/lib/site";
@@ -62,10 +63,14 @@ export default function Home() {
   const grouped = lessonsByTrack(LESSONS);
 
   return (
+    <div className="hero-glow">
     <div className="mx-auto flex min-h-dvh max-w-5xl flex-col px-6">
       <header className="flex items-center justify-between py-5">
-        <span className="font-semibold">{SITE_NAME}</span>
-        <nav aria-label="Main" className="flex gap-5 text-sm">
+        <span className="flex items-center gap-2 font-semibold">
+          <span aria-hidden="true" className="size-6 rounded-lg bg-gradient-to-br from-sky-500 to-violet-500" />
+          {SITE_NAME}
+        </span>
+        <nav aria-label="Main" className="flex gap-5 text-sm font-medium">
           <Link href="/learn" className="hover:underline">
             Learn
           </Link>
@@ -77,10 +82,13 @@ export default function Home() {
 
       <main id="main" tabIndex={-1} className="flex-1 py-10 outline-none">
         <section aria-labelledby="hero-heading" className="max-w-3xl">
-          <h1 id="hero-heading" className="text-4xl font-bold tracking-tight sm:text-5xl">
+          <p className="mb-4 inline-flex items-center gap-2 rounded-full bg-sky-100 px-3 py-1 text-xs font-medium text-sky-900 ring-1 ring-inset ring-sky-600/20 dark:bg-sky-950 dark:text-sky-200 dark:ring-sky-400/30">
+            {grouped.concepts.length} lessons, {grouped["case-studies"].length} case studies, one simulator
+          </p>
+          <h1 id="hero-heading" className="text-4xl font-bold tracking-tight sm:text-6xl">
             Learn system design by building it
           </h1>
-          <p className="mt-5 text-lg leading-8 text-zinc-600 dark:text-zinc-400">
+          <p className="mt-6 text-lg leading-8 text-zinc-600 dark:text-zinc-400">
             Read short lessons, then drag components onto a canvas and watch your design handle traffic, fail, and recover.
             Find the bottleneck before it finds you.
           </p>
@@ -94,7 +102,7 @@ export default function Home() {
           </div>
         </section>
 
-        <div className="my-14 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
+        <div className="my-14 rounded-2xl border border-zinc-200 bg-white/80 p-5 shadow-lg shadow-sky-900/5 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/60">
           <Diagram />
         </div>
 
@@ -103,21 +111,24 @@ export default function Home() {
             What is inside
           </h2>
           <ul className="grid gap-4 sm:grid-cols-3">
-            <li className="rounded-xl border border-zinc-200 p-5 dark:border-zinc-800">
+            <li className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900/40">
+              <span aria-hidden="true" className="mb-3 flex size-9 items-center justify-center rounded-lg bg-sky-700 text-white">1</span>
               <h3 className="font-semibold">{grouped.concepts.length} concept lessons</h3>
               <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
                 From estimation and APIs to consensus and multi-region design, in three levels. Every lesson has an
                 interactive widget you can push until it breaks.
               </p>
             </li>
-            <li className="rounded-xl border border-zinc-200 p-5 dark:border-zinc-800">
+            <li className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900/40">
+              <span aria-hidden="true" className="mb-3 flex size-9 items-center justify-center rounded-lg bg-violet-700 text-white">2</span>
               <h3 className="font-semibold">{grouped["case-studies"].length} case studies</h3>
               <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
                 Estimate the load, design a solution on the canvas, and get checked against real requirements: capacity,
                 failures and trade-offs.
               </p>
             </li>
-            <li className="rounded-xl border border-zinc-200 p-5 dark:border-zinc-800">
+            <li className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900/40">
+              <span aria-hidden="true" className="mb-3 flex size-9 items-center justify-center rounded-lg bg-emerald-700 text-white">3</span>
               <h3 className="font-semibold">A traffic simulator</h3>
               <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
                 Send load through your design, kill a component, and see utilisation, latency, errors and queue backlog
@@ -142,7 +153,7 @@ export default function Home() {
                   if (list.length === 0) return null;
                   return (
                     <div key={level} className="mb-4">
-                      <h4 className="mb-1 text-sm font-medium">{LEVEL_TITLES[level]}</h4>
+                      <h4 className="mb-2"><LevelBadge level={level} /><span className="sr-only"> {LEVEL_TITLES[level]}</span></h4>
                       <ol className="space-y-1.5">
                         {list.map((lesson) => (
                           <li key={lesson.id}>
@@ -171,6 +182,7 @@ export default function Home() {
           The simulator uses simplified models with round numbers. It shows which part fails first, not exact benchmarks.
         </p>
       </footer>
+    </div>
     </div>
   );
 }

@@ -2,7 +2,7 @@
 
 :root {
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #18181b;
 }
 
 @theme inline {
@@ -14,13 +14,59 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
+    --background: #09090b;
     --foreground: #ededed;
+  }
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
   }
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans), system-ui, sans-serif;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: #bae6fd;
+  color: #082f49;
+}
+
+input[type="range"] {
+  accent-color: #0369a1;
+}
+
+h2[id],
+h3[id] {
+  scroll-margin-top: 5rem;
+}
+
+/* Soft decorative glow behind the home page hero. Purely decorative, so it carries no text. */
+.hero-glow {
+  background:
+    radial-gradient(60% 60% at 15% 0%, rgb(14 165 233 / 0.16), transparent 70%),
+    radial-gradient(50% 50% at 90% 10%, rgb(139 92 246 / 0.14), transparent 70%);
+}
+
+@media (prefers-color-scheme: dark) {
+  .hero-glow {
+    background:
+      radial-gradient(60% 60% at 15% 0%, rgb(14 165 233 / 0.22), transparent 70%),
+      radial-gradient(50% 50% at 90% 10%, rgb(139 92 246 / 0.2), transparent 70%);
+  }
 }
