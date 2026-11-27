@@ -3,11 +3,23 @@ export const lesson = {
   summary: "Show each user a fresh timeline from the people they follow, and decide when to do the work: at write time or read time.",
   level: "intermediate",
   order: 1,
-  minutes: 10,
+  minutes: 14,
   prerequisites: ["concepts/queues", "concepts/caching", "concepts/partitioning"],
 };
 
 # Design a news feed
+
+## In plain words
+
+Imagine a newsstand where each reader gets a personal paper made from the stories of the people they follow. You could assemble every reader's paper the moment a story is written, so it is waiting when they arrive (**push**). Or you could assemble it only when the reader shows up (**pull**). Push makes reading instant but means a lot of work per story. Pull makes writing cheap but reading slow. Real feeds mix both.
+
+**Key terms**
+
+- **Feed or timeline:** the personal list of posts a user sees.
+- **Fan-out:** copying one post to many followers.
+- **Push (fan-out on write):** do the copying when a post is made.
+- **Pull (fan-out on read):** gather posts when the feed is opened.
+- **Follower graph:** who follows whom.
 
 A news feed shows each user a stream of recent posts from the accounts they follow. The challenge is that a post is written once but read by many people, and everyone expects their feed to open instantly.
 
@@ -77,6 +89,49 @@ It sends the 18,000 requests per second peak at 95% reads. It checks capacity an
 - A user follows 5,000 accounts. Is a pure push design still affordable for them?
 - A celebrity with 20 million followers posts. What does the queue look like?
 - What does a user see if the cache is empty after a restart? How would you avoid a stampede?
+
+## How to approach this in an interview
+
+1. **Clarify.** Is the feed chronological or ranked? Are there images and video? How many users, and how many followers does a typical user, and the biggest user, have?
+2. **Estimate.** Feed reads per second, posts per second, and the number of timeline inserts one post causes. Notice reads dominate and fan-out multiplies writes.
+3. **Define the interface.** Publish a post, follow someone, fetch a page of the feed with a cursor.
+4. **Draw the simple design.** Post service, a posts store, a follower graph, and a feed service that gathers posts on read.
+5. **Name the problem,** which is the cost of gathering on every read, and introduce precomputed timelines.
+6. **Deep dive on fan-out:** push for ordinary accounts through a queue, pull for very large ones, merged at read time.
+7. **Finish with failure and detail:** cache, ranking, deletes, unfollows and queue lag.
+
+## Design options and trade-offs
+
+| Decision | Options | How to choose |
+| --- | --- | --- |
+| Fan-out | Push, pull, or hybrid | Push for fast reads, pull for accounts with huge audiences, hybrid in practice |
+| Timeline storage | A list of post ids per user in a cache or key-value store | Store ids, not whole posts, so a post is stored once. Keep only the newest few hundred in the fast store |
+| Ranking | Newest first, or a ranking model | Start chronological. Add ranking when you can describe the signal and the cost |
+| Media | In the post store, or in object storage behind a CDN | Always object storage plus a CDN, with only a reference in the post |
+| Pagination | Offset, or a cursor | A cursor, because the feed changes while people scroll |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "Push or pull?" | Push makes reads cheap but multiplies writes by the follower count. Pull is the reverse. A hybrid splits on follower count |
+| "A celebrity has 20 million followers." | Do not push to everyone. Pull that account's posts at read time and merge them into the feed |
+| "What happens when a user unfollows or a post is deleted?" | Remove or filter at read time, so the stored timeline does not have to be rewritten at once |
+| "The fan-out queue falls behind." | Feeds become stale. Add workers, prioritise active users, and degrade to pull for lagging timelines |
+| "How would you rank the feed?" | A separate scoring step over a candidate set, with features and a latency budget |
+| "How do you keep it fast?" | Cache the newest part of each timeline, and keep post bodies in a separate cache |
+
+## Common mistakes
+
+- Pure push for everyone, which melts on a celebrity post.
+- Doing the fan-out inside the publish request.
+- Storing a full copy of each post in every follower's timeline.
+- Ignoring deletes and unfollows.
+- Using offset pagination on a feed that changes.
+
+<Callout type="interview">
+  "Reads are about 20 times the writes, so I would precompute timelines. Posts go onto a queue, and workers push post ids into each follower's cached timeline. For accounts with millions of followers I would skip the push and merge their recent posts in at read time. The feed uses cursor pagination, and deletes are filtered when the feed is read."
+</Callout>
 
 ## Check your understanding
 

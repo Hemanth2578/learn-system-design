@@ -3,11 +3,23 @@ export const lesson = {
   summary: "Track hundreds of thousands of moving drivers, find the nearest ones in milliseconds, and match each rider exactly once.",
   level: "advanced",
   order: 4,
-  minutes: 11,
+  minutes: 15,
   prerequisites: ["concepts/partitioning", "concepts/consistent-hashing", "concepts/queues"],
 };
 
 # Design a ride-sharing service
+
+## In plain words
+
+Imagine a taxi dispatcher with a huge wall map and a pin for every free taxi. The pins move every few seconds. When a rider calls, the dispatcher looks only at the pins near the rider, offers the job to the closest taxi, and makes sure the same taxi is never given to two riders. The map does not need to last forever: a pin is only useful for as long as it is fresh.
+
+**Key terms**
+
+- **Geohash or cell:** a way to divide the map into small squares with names.
+- **Location index:** the live map of where every driver is.
+- **TTL (time to live):** how long a location is trusted before it expires.
+- **Matching:** pairing a rider with a driver.
+- **Surge:** raising prices where demand exceeds supply.
 
 A rider opens the app and sees cars moving nearby. Behind it, the system must know where every available driver is **right now**, find the closest ones, offer the ride, and make sure two riders never get the same driver. The defining feature is the data: it **moves constantly** and is only useful while it is fresh.
 
@@ -71,6 +83,49 @@ It sends 80,000 requests per second, 94% writes. It expects every response withi
 - How often should drivers report? Less often saves load but makes the map jumpy and the matching less accurate.
 - A rider and a driver are in different partitions near a boundary. How do you search across it?
 - A city goes offline. How quickly can another region take over its index?
+
+## How to approach this in an interview
+
+1. **Clarify.** Rider and driver only, or also shared rides? How is matching done? Do we need ETAs and prices? How many drivers and riders?
+2. **Estimate.** Location updates per second (drivers times update rate), search requests, and the size of the live data. Notice the data is tiny but the write rate is high.
+3. **Define the interface.** Drivers report location, riders request a ride, the system offers it, and either side accepts.
+4. **Draw the simple design.** Gateway servers, a location store, a matching service, and a trip database.
+5. **Name the key idea:** keep live locations in memory, indexed by map cell.
+6. **Deep dive on finding nearby drivers** and on the matching step, which must be atomic.
+7. **Finish with hot spots,** failure, and surge pricing.
+
+## Design options and trade-offs
+
+| Decision | Options | How to choose |
+| --- | --- | --- |
+| Spatial index | Geohash, quadtree, or S2 or H3 cells | Fixed cells (geohash, H3) are easy to shard and look up. A quadtree adapts to density but is harder to distribute |
+| Location storage | Durable database, or in-memory with expiry | In-memory with a time to live: locations are replaced every few seconds and rebuild themselves after a loss |
+| Update rate | Every second, or every few seconds | Every 3 to 5 seconds balances freshness against battery, data and load |
+| Matching | Closest driver first, or batching and optimising | Closest-first is simple and fast. Batching gives better global results at some delay |
+| Partitioning | By city, or by cell | By city or region first, then split dense areas into smaller partitions |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "How do you find nearby drivers fast?" | Look up the rider's cell and its neighbours in an in-memory index, instead of scanning all drivers |
+| "How do you stop assigning one driver twice?" | An atomic compare-and-set on the driver's state, so only one offer can claim a free driver |
+| "An airport at closing time is overloaded." | A hot partition: split it into finer cells, give it more capacity, and cache search results briefly |
+| "A location node dies." | Drivers report again within seconds, so the index rebuilds, and replicas cover the gap |
+| "How often should drivers report?" | A trade-off between accuracy, battery and load. A few seconds is typical |
+| "How would you do surge pricing?" | Count supply and demand per cell over a short window, and compute a multiplier |
+
+## Common mistakes
+
+- Storing live locations in a relational database.
+- Scanning every driver for each search.
+- No expiry, so offline drivers keep appearing.
+- Ignoring the edge between cells when searching.
+- Matching without an atomic claim.
+
+<Callout type="interview">
+  "The live data is only about 30 megabytes but is written 75,000 times a second, so I would keep it in a sharded in-memory index keyed by map cell, with a short time to live. A rider search reads the rider's cell and its neighbours. Matching offers the ride to the nearest drivers and claims one with an atomic conditional update. Trips and payments go in a durable database at a much lower rate."
+</Callout>
 
 ## Check your understanding
 

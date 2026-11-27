@@ -3,11 +3,24 @@ export const lesson = {
   summary: "Move money correctly: never lose it, never charge twice, and always be able to explain where it went.",
   level: "advanced",
   order: 5,
-  minutes: 11,
+  minutes: 15,
   prerequisites: ["concepts/apis", "concepts/transactions", "concepts/consistency", "concepts/queues", "concepts/resilience"],
 };
 
 # Design a payment system
+
+## In plain words
+
+Think of a bank teller with a paper ledger. Every action is written as a new line that is never erased. If the phone line to another bank goes dead in the middle of a transfer, the teller does not guess. They check with the other bank what actually happened before doing anything again. And if a customer asks twice for the same transfer because they were not sure the first one worked, the teller recognises the request and does it only once.
+
+**Key terms**
+
+- **Idempotency key:** a unique id that makes a repeated request recognisable.
+- **Ledger:** an append-only record of every money movement.
+- **Double-entry:** every transaction debits one account and credits another.
+- **Reconciliation:** comparing your records with the provider's, to find differences.
+- **Authorisation and capture:** reserving the money, then actually taking it.
+- **Payment service provider (PSP):** the company that talks to the card networks.
 
 Most systems can tolerate a stale page or a repeated notification. A payment system cannot. It must never lose money, never charge twice, never let a balance go wrong, and always be able to prove what happened. The design is dominated by **correctness and recovery**, not by raw throughput.
 
@@ -84,6 +97,50 @@ It sends 5,000 requests per second, half reads and half writes. It expects every
 - A transfer between two accounts on different ledger shards. Do you use two-phase commit, a saga, or avoid the case?
 - Reconciliation finds a payment your ledger says failed but the provider says succeeded. What happens next?
 - How do you let customers see a result quickly while the provider confirms asynchronously?
+
+## How to approach this in an interview
+
+1. **Clarify.** Which payment methods? Refunds? Multiple currencies? Which providers? What compliance rules apply? What happens if a provider is down?
+2. **State the priorities:** correctness, durability and auditability come before raw speed.
+3. **Estimate.** Requests per second, and how much of that changes the ledger. Note that the volume is modest but every write must be right.
+4. **Define the interface.** Create a payment with an idempotency key, check its status, refund it.
+5. **Draw the design.** API, a transactional ledger, a queue carrying committed events to workers, and the provider.
+6. **Deep dive on the hard parts:** idempotency, the payment state machine, unknown outcomes from the provider, and the outbox.
+7. **Finish with reconciliation,** sharding the ledger, and security.
+
+## Design options and trade-offs
+
+| Decision | Options | How to choose |
+| --- | --- | --- |
+| Recording money | Update a balance, or an append-only double-entry ledger | A ledger: it is auditable, and balances are derived so mistakes are corrected by adding entries |
+| Consistency | One transactional database, or several with sagas | One database per boundary as long as it fits. Use sagas where an operation must span services |
+| Scaling the ledger | Bigger database, or partition by account | Partition when writes exceed one leader, and keep each transaction within one partition if possible |
+| Provider calls | Wait in the request, or process asynchronously | Make the call from a worker with idempotent retries, and let the caller poll or be notified |
+| Money type | Floating point, or integers in the smallest unit | Integers, always, since floats cannot represent decimal amounts exactly |
+| Card data | Store it, or use the provider's tokens | Never store it. Use tokens, to keep compliance scope small |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "The provider call times out. What now?" | The outcome is unknown. Retry with the same key, or query the payment's status, never assume failure |
+| "How do you prevent a double charge?" | An idempotency key stored with the result, plus the provider's own key |
+| "How do you keep the ledger correct?" | Atomic double-entry writes in one transaction, immutable entries, and a check that entries sum to zero |
+| "How do you shard the ledger?" | By account, with transfers inside one shard, and sagas or reconciliation across shards |
+| "How do you find discrepancies?" | A reconciliation job that compares your ledger with the provider's reports and flags differences |
+| "How do you publish events reliably?" | The outbox pattern: the event is written in the same transaction as the ledger entry |
+
+## Common mistakes
+
+- Using floating point numbers for money.
+- Updating balances in place so there is no history.
+- Treating a timeout as a failure and retrying with a new id.
+- Publishing an event after the commit as a separate step.
+- Storing card numbers.
+
+<Callout type="interview">
+  "Correctness comes first. Every request carries an idempotency key. The ledger is an append-only double-entry table in a transactional database, partitioned by account, with amounts in integer cents. After a commit, the event goes out through an outbox to workers that call the provider, with retries using the same key. If a call times out, I treat the outcome as unknown and resolve it by querying status, and a nightly reconciliation compares us with the provider."
+</Callout>
 
 ## Check your understanding
 

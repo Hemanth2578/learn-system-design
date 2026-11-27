@@ -3,11 +3,23 @@ export const lesson = {
   summary: "Fetch billions of pages politely and without repeats, feeding a search index with a petabyte-scale appetite.",
   level: "advanced",
   order: 3,
-  minutes: 11,
+  minutes: 15,
   prerequisites: ["concepts/queues", "concepts/bloom-filters", "concepts/rate-limiting", "concepts/partitioning"],
 };
 
 # Design a web crawler
+
+## In plain words
+
+Imagine a team of librarians sent to catalogue every book in every library in the world. Each takes a list of addresses, visits one, copies the book, notes any further addresses it mentions, and adds them to the list. They must never catalogue the same library twice, never pester one library with too many visits at once, and obey any "do not enter" sign. A crawler is that team, for web pages.
+
+**Key terms**
+
+- **Frontier:** the list of addresses still to visit.
+- **Fetcher:** a worker that downloads pages.
+- **Politeness:** limiting how often you hit any one website.
+- **robots.txt:** a file where a site says what crawlers may fetch.
+- **Crawl trap:** a site that generates endless pages.
 
 A crawler starts from a list of known pages, downloads them, finds the links inside, and follows those, repeating across the web. Search engines use crawlers to build their index, and many other products use them to collect data. The challenges are scale, **politeness** (not hammering anyone's server), and not wasting effort on pages already seen.
 
@@ -74,6 +86,49 @@ It sends 20,000 URLs per second, half lookups and half page stores. It expects t
 - Which pages deserve a re-crawl first: news sites that change hourly, or archives that never change?
 - How would you spread the frontier over many machines so that one host is still crawled by only one of them?
 - What would you do about pages that need JavaScript to show their content?
+
+## How to approach this in an interview
+
+1. **Clarify.** What is it for (a search index, or data collection)? How many pages, and how fresh? Which content types? Does it need to run JavaScript?
+2. **Estimate.** Pages per second, page size, and storage per week.
+3. **Draw the loop.** Frontier, then fetchers, then a parser that finds links, then a duplicate check, then back to the frontier.
+4. **Add storage:** pages in object storage, page information in a key-value store.
+5. **Deep dive on the frontier:** priority, and one queue per website for politeness.
+6. **Deep dive on duplicates:** URL normalisation, a Bloom filter in front of the store of seen URLs, and content hashes for duplicate pages.
+7. **Finish with traps,** recrawling, DNS, and failure.
+
+## Design options and trade-offs
+
+| Decision | Options | How to choose |
+| --- | --- | --- |
+| Frontier | One global queue, or priority queues plus per-host queues | Per-host queues enforce politeness, and priority queues put important pages first |
+| Seen-URL check | A set in a database, or a Bloom filter in front of it | A Bloom filter answers most checks from memory. A rare false positive just skips a page |
+| Fetching | Many threads, or asynchronous I/O | Asynchronous I/O, because fetchers spend nearly all their time waiting on the network |
+| Recrawling | Fixed schedule, or by how often a page changes | Estimate change frequency per page, and recrawl fast-changing, important pages more often |
+| JavaScript pages | Skip, or render with a headless browser | Rendering is much more expensive, so do it only for pages that need it |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "How do you stay polite?" | One queue per host, a delay between requests, and obeying robots.txt, cached per site |
+| "How do you avoid fetching duplicates?" | Normalise URLs, check a Bloom filter then the store, and hash page content to catch copies on different URLs |
+| "How do you avoid crawl traps?" | Depth limits, a cap per site, and detecting long or repeating URL patterns |
+| "How do you prioritise?" | A score from signals such as how many pages link to it and how often it changes |
+| "How do you spread work across machines?" | Partition the frontier by host hash, so one machine owns a host, and politeness and DNS caching stay local |
+| "What is the bottleneck?" | Storage and network, and often DNS lookups, which a local cache mostly removes |
+
+## Common mistakes
+
+- A single global queue that hammers one site.
+- Ignoring robots.txt.
+- Asking a large database about every URL.
+- Unlimited depth, falling into a trap.
+- Forgetting that crawling is a loop, and that the frontier can grow without bound.
+
+<Callout type="interview">
+  "The frontier is a set of queues, with priority queues feeding per-host queues so each site is fetched politely. Async fetchers pull from it, store pages in partitioned object storage, and send extracted links through URL normalisation and a Bloom-filter seen check before they re-enter the frontier. I would cap depth per site, hash page content to find duplicates, and partition the frontier by host."
+</Callout>
 
 ## Check your understanding
 

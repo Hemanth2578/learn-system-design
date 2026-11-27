@@ -3,11 +3,24 @@ export const lesson = {
   summary: "Build a store that scales reads and writes by adding machines and survives their failure, in the style of Dynamo and Cassandra.",
   level: "advanced",
   order: 6,
-  minutes: 12,
+  minutes: 16,
   prerequisites: ["concepts/consistent-hashing", "concepts/replication", "concepts/consistency", "concepts/gossip"],
 };
 
 # Design a distributed key-value store
+
+## In plain words
+
+Imagine a huge wall of lockers spread over many buildings. A fixed rule tells you which building holds each locker, based on its number. Each locker is also copied into the next two buildings along the street. If a building is closed, you simply use one of the copies. Adding a new building takes over only a few lockers from its neighbours. That is a distributed key-value store: a simple "put this, get that" service made reliable and huge by spreading and copying the data.
+
+**Key terms**
+
+- **Partition:** the slice of keys one node is responsible for.
+- **Replica:** a copy of a key on another node.
+- **Quorum:** how many replicas must answer for a read or a write to count.
+- **Hinted handoff:** another node holding a write for a node that is down.
+- **LSM tree:** a storage layout that makes writes fast.
+- **Vector clock:** counters that reveal whether two versions are concurrent.
 
 A key-value store maps a key to a value: `get(key)` and `put(key, value)`. Hide that simple interface behind a **cluster** that can hold more data than any one machine, serve more requests than any one machine, and keep working when machines die, and you have the core of systems like Dynamo, Cassandra and Riak. This is a case study where nearly every concept in the course appears.
 
@@ -86,6 +99,50 @@ It sends 200,000 operations per second, 80% reads, and expects every response wi
 - Would you choose W = 1 for speed, or W = 2 for safety? Does the answer differ for a session store and an inventory count?
 - One key receives 20% of all traffic. Hashing cannot split a single key. What can you do?
 - A node is down for an hour and returns. How does it catch up without being a bottleneck?
+
+## How to approach this in an interview
+
+1. **Clarify.** How consistent must reads be? Value size? Operations per second? Do you need ordered scans or only point lookups? How durable?
+2. **Estimate.** Operations per second, the split between reads and writes, total data, and the data with replication.
+3. **Define the interface.** `put`, `get` and `delete`, plus a way to set the consistency level.
+4. **Start with one node,** then show why it is not enough.
+5. **Partition with consistent hashing,** with virtual nodes.
+6. **Replicate** each key on several nodes, and explain quorums.
+7. **Deep dive on failure:** hinted handoff, anti-entropy, gossip for membership, and conflicts.
+8. **Finish with the storage engine,** hot keys and where a cache fits.
+
+## Design options and trade-offs
+
+| Decision | Options | How to choose |
+| --- | --- | --- |
+| Consistency | Strong through consensus, tunable quorums, or eventual | Tunable quorums let each caller choose. Choose consensus where you must have strong guarantees and can accept lower throughput |
+| Partitioning | Consistent hashing, or fixed partitions | Both avoid moving most data on change. Fixed partitions are simpler to operate, consistent hashing is elastic |
+| Replication | One leader per partition, or leaderless | Leaderless favours availability and any node can coordinate. Leader-based is simpler to reason about |
+| Storage engine | LSM tree or B-tree | An LSM tree for write-heavy workloads. A B-tree for read-heavy ones with predictable latency |
+| Conflicts | Last write wins, or vector clocks | Last write wins is simple but loses updates. Vector clocks keep both and let the application merge |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "Where do you stand on CAP?" | Typically available and partition tolerant, with tunable consistency per request. Be ready to explain what you give up |
+| "How do you choose N, W and R?" | N is usually 3. W plus R greater than N gives fresh reads. Lower values trade freshness for latency and availability |
+| "A node is down." | Sloppy quorum and hinted handoff keep writes available. Anti-entropy repairs it afterwards |
+| "How do you add a node?" | With consistent hashing it takes a slice from its neighbours, and data streams to it in the background |
+| "How do you handle a hot key?" | Cache it, replicate it more widely, or split it into sub-keys |
+| "How are deletes handled?" | Tombstone markers that are replicated and removed after a grace period, so a delete is not undone by a stale replica |
+
+## Common mistakes
+
+- No replication, so a node failure loses data.
+- Using `hash mod N`, which moves almost everything on resize.
+- Assuming one read and one write give fresh data.
+- Ignoring compaction and the growth of tombstones.
+- Not planning for a hot key.
+
+<Callout type="interview">
+  "I would place nodes on a consistent hash ring with virtual nodes, and store each key on the next three nodes. Any node can coordinate a request, with tunable quorums: W of 2 and R of 2 gives fresh reads while tolerating one failure. Hinted handoff and anti-entropy handle failures, gossip shares membership, and each node uses an LSM tree. A cache absorbs hot keys."
+</Callout>
 
 ## Check your understanding
 

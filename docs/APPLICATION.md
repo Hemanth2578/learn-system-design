@@ -244,6 +244,8 @@ Every concept lesson follows the same structure, so a learner always knows where
 
 The intent behind the trade-off tables is the way large technology companies score design interviews. Interviewers rarely ask "what is a cache?". They ask "your cache and database disagree, what do you do?", and score whether the candidate names the trade-off, picks an option for a stated reason, and notes what would change the decision. Each table lists those questions for its topic.
 
+Case-study lessons use an adapted version of the same idea, checked by `e2e/case-study.spec.ts`: **In plain words** (analogy and key terms), the requirements, estimate and design, **How to approach this in an interview** (a numbered order of play), **Design options and trade-offs** (a decision table), **Trade-offs interviewers probe**, **Common mistakes**, and an **In the interview** callout before the quiz.
+
 ### 6.2 Lesson graph
 
 Every lesson also has a **level** (beginner, intermediate, advanced). Reading order is by track, then level, then `order` within the level, so the same order number can be reused in different levels, and "next lesson" links flow from beginner to advanced.

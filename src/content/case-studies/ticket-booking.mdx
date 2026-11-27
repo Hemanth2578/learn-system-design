@@ -3,11 +3,23 @@ export const lesson = {
   summary: "Sell a limited number of seats to a stampede of buyers without ever selling the same seat twice.",
   level: "advanced",
   order: 7,
-  minutes: 11,
+  minutes: 15,
   prerequisites: ["concepts/transactions", "concepts/consistency", "concepts/queues", "concepts/rate-limiting"],
 };
 
 # Design a ticket booking system
+
+## In plain words
+
+Imagine a box office with 50,000 seats, and half a million people at the door. You cannot let everyone rush the counter. A doorman lets people in a few at a time (the **waiting room**). At the counter, a clerk marks a seat as taken in one single movement, so two people can never be handed the same seat. A seat you are paying for is held for a few minutes and then released if you dawdle. Everyone else just looks at the seat map, and it is fine if the map is a few seconds behind.
+
+**Key terms**
+
+- **Inventory:** the seats available to sell.
+- **Hold:** a temporary reservation while someone pays.
+- **Waiting room:** a queue that admits buyers at a safe rate.
+- **Atomic update:** a change that checks and applies in one indivisible step.
+- **Oversell:** selling the same seat twice.
 
 Tickets for a famous concert go on sale at noon. Thousands of people are waiting, and there are far fewer seats than people. The system must survive the rush and, above all, be **correct**: a seat sold twice is a real problem for real people. It combines two hard things: extreme bursts and strict consistency on a scarce resource.
 
@@ -82,6 +94,49 @@ It sends 30,000 requests per second, 85% reads, and expects every response withi
 - Should a held seat be visible as unavailable to others, or should you allow holds to be overbooked? What does each do to fairness?
 - How do you handle a buyer whose payment is stuck, near the hold's expiry?
 - How would you sell tickets for the same event from two regions?
+
+## How to approach this in an interview
+
+1. **Clarify.** Assigned seats or general admission? How long is a hold? How big is the rush, and for how many events at once? Is fairness important?
+2. **State the priority:** never sell a seat twice. Everything else is about protecting that.
+3. **Estimate.** Requests during the on-sale, and the split between browsing and booking.
+4. **Define the interface.** List seats, hold seats, confirm a booking, release a hold.
+5. **Draw the design.** CDN and cache for browsing, a waiting room and queue in front of booking, and a transactional inventory database.
+6. **Deep dive on the atomic claim,** on holds and expiry, and on admission control.
+7. **Finish with payment failures,** fairness against bots, and the hot event problem.
+
+## Design options and trade-offs
+
+| Decision | Options | How to choose |
+| --- | --- | --- |
+| Claiming a seat | Lock the row, a version check, or a conditional update | A conditional update (take it only if still available) is simple and fast. A lock held during payment hurts throughput |
+| Holding | A column with an expiry in the database, or a timed entry in a fast store | A database column keeps one source of truth. A fast store with expiry is quicker, but you must keep both consistent |
+| Admission | Let everyone in, a waiting room, or rate limiting | A waiting room that admits users at the booking system's capacity |
+| Availability display | Live from the database, or a cached copy | A cached copy, a few seconds stale, since the claim step checks again |
+| Partitioning | By event, or by seat section | By event, with the caution that one hot event is one hot partition |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "How do you prevent double booking?" | An atomic conditional update in a transactional database, so exactly one buyer wins |
+| "What if payment completes after the hold expired?" | Re-check the seat. If it is taken, refund automatically, and make the flow idempotent |
+| "How do you survive the rush?" | CDN and cache for browsing, a waiting room to meter bookings, and a queue into the database |
+| "How do you keep it fair and stop bots?" | Randomised or first-come queue positions, verification, and per-account limits |
+| "One concert is the only hot event." | Its seats all live on one partition, so the waiting room must cap admissions to what that partition can handle |
+| "Is the seat map always right?" | No, it can be slightly stale. The booking step is the source of truth |
+
+## Common mistakes
+
+- Checking availability and then updating as two separate steps, a race.
+- Treating the cached seat map as authoritative.
+- Holds that never expire, so seats are locked by abandoned sessions.
+- No admission control, so the database takes the whole burst.
+- Holding a database lock while waiting for payment.
+
+<Callout type="interview">
+  "Browsing is almost all of the traffic, so a CDN and a short-lived cache serve the event page and seat map. Booking goes through a waiting room and a queue that meter requests to what the inventory database can handle. The claim is a single conditional update, take the seat only if it is still available, which creates a hold with an expiry. Payment confirms the hold, and expired holds return to the pool."
+</Callout>
 
 ## Check your understanding
 

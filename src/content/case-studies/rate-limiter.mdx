@@ -3,11 +3,23 @@ export const lesson = {
   summary: "Decide, in a few milliseconds and for every request, whether a caller is over its limit, across a whole fleet.",
   level: "intermediate",
   order: 2,
-  minutes: 10,
+  minutes: 14,
   prerequisites: ["concepts/rate-limiting", "concepts/caching"],
 };
 
 # Design a rate limiter
+
+## In plain words
+
+Picture a stadium turnstile. Every fan passes through it and it clicks a count. It must be quick, so the queue does not back up, and it must keep working even if one turnstile breaks, or the whole stadium is locked out. A rate limiter is that turnstile for requests: it counts how many each caller has made recently, and turns away the ones over the limit.
+
+**Key terms**
+
+- **Rule:** the limit, such as 100 requests per minute per user.
+- **Counter:** the number remembered for each caller.
+- **Shard:** a slice of all the counters, held on one node.
+- **Fail open:** let everyone through if the limiter breaks.
+- **Hot key:** one caller who sends a huge share of the traffic.
 
 The [rate limiting lesson](/learn/concepts/rate-limiting) covered the algorithms. This case study is the system around them: a service that every API request consults, which must answer fast, never become the outage, and stay correct when requests for one user arrive at dozens of different servers.
 
@@ -71,6 +83,49 @@ It sends 100,000 counter updates per second, all writes, and expects every respo
 - One abusive user sends a million requests a second. They are all on one shard. How do you protect it?
 - How do you roll out a new limit to every gateway without a deploy?
 - For a global service, is a limit per region good enough, or do you need to sum across regions? What does each cost?
+
+## How to approach this in an interview
+
+1. **Clarify.** What is limited (user, key, IP, endpoint)? Are limits hard or soft? Where does it run? How many callers, and do rules change often?
+2. **Estimate.** Checks per second (every request), and memory for all counters. Notice the work is all writes.
+3. **Define the contract.** What the caller sees: status 429, a `Retry-After` header, and the remaining allowance.
+4. **Pick the algorithm.** Token bucket for bursts, sliding window for strictness.
+5. **Draw the design.** A gateway or middleware that calls a sharded in-memory counter store.
+6. **Deep dive on correctness:** atomic updates so servers cannot race, and sharding by caller.
+7. **Finish with failure and scale:** fail open or closed, hot callers, many regions, and rule changes.
+
+## Design options and trade-offs
+
+| Decision | Options | How to choose |
+| --- | --- | --- |
+| Where it runs | In the client, at the gateway, or inside each service | The gateway is the common choice: one place, early rejection. Add in-service limits for expensive operations. Client-side limits can be bypassed |
+| Algorithm | Fixed window, sliding window, token bucket, leaky bucket | Token bucket is the usual default. Use a sliding window where strictness matters more than bursts |
+| Counter store | In-memory shared store, local memory, or a database | Shared in-memory for accuracy across servers. Local memory is fastest but approximate. A database is too slow for per-request writes |
+| When the limiter fails | Fail open or fail closed | Fail open for most APIs, with local fallback limits. Fail closed only where abuse is more costly than downtime |
+| Accuracy across regions | One global count or a limit per region | A per-region limit is cheap and often enough. A global count costs cross-region latency |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "How do you handle race conditions?" | Atomic increment or a script run as one step in the store, never read-then-write |
+| "How does it scale to millions of callers?" | Shard counters by caller id with consistent hashing, and replicate each shard |
+| "What if the counter store is down?" | Fail open with a local fallback limit, and alert |
+| "A single caller sends most of the traffic." | That caller's counter is a hot key. Add a local layer in the gateway to shed their traffic before it reaches the store |
+| "How do you roll out a new limit?" | Store rules in a config service the gateways watch, with no deploy |
+| "How do limits work across regions?" | Per-region limits, or periodically synced counters, accepting some inaccuracy |
+
+## Common mistakes
+
+- Keeping counters in a disk-backed database.
+- A read, then a write, that is not atomic.
+- Limiting only by IP address.
+- Failing closed by default, so a limiter outage becomes an API outage.
+- One limit for every endpoint regardless of cost.
+
+<Callout type="interview">
+  "Every request does one counter update, about 100,000 a second at peak, all writes, so I would keep counters in a sharded, replicated in-memory store, partitioned by caller id. The gateway does an atomic token-bucket update and returns 429 with Retry-After when empty. If the store is unreachable we fail open with a small local limit, because a limiter outage should not become an API outage."
+</Callout>
 
 ## Check your understanding
 

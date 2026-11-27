@@ -3,11 +3,23 @@ export const lesson = {
   summary: "Upload, convert and deliver video to millions of viewers at once, where bandwidth and the CDN are the whole design.",
   level: "advanced",
   order: 2,
-  minutes: 11,
+  minutes: 15,
   prerequisites: ["concepts/request-path", "concepts/queues", "concepts/partitioning"],
 };
 
 # Design a video streaming service
+
+## In plain words
+
+Imagine a TV network that cuts every show into short clips, each made in several picture qualities. It sends copies of the popular clips to relay stations in every town. Your TV fetches one clip at a time from the nearest station, and picks the quality that suits your connection right now. If your connection gets worse, the next clip is simply a lower quality, and the show never stops.
+
+**Key terms**
+
+- **Transcoding:** converting a video into several sizes and qualities.
+- **Segment:** a short piece of video, a few seconds long.
+- **Manifest:** the list of segments and qualities a player reads first.
+- **Adaptive bitrate:** the player switching quality to match its connection.
+- **CDN and origin:** the nearby copies, and the original source.
 
 Video is the heaviest traffic on the internet. A streaming service has to accept uploads of large files, turn each into versions that play on any device and connection, and then deliver them to millions of people at the same moment. The delivery side is not mainly a server problem. It is a **bandwidth and distribution** problem.
 
@@ -70,6 +82,49 @@ It sends a million segment requests per second at 99.9% reads. It checks that no
 - A new video goes viral within minutes. It is in no CDN cache yet. What does the origin see, and how do you protect it?
 - Which videos do you keep in the expensive fast storage, and which in cheap cold storage?
 - Egress bandwidth is often the largest cost. How would you reduce it?
+
+## How to approach this in an interview
+
+1. **Clarify.** Live or on demand? Which devices? How many viewers and uploads? Is there copy protection?
+2. **Estimate bandwidth first.** Viewers times bitrate is the number that shapes everything, then segment requests per second and storage per day.
+3. **Define the interface.** Upload, get a manifest, fetch segments.
+4. **Draw the upload pipeline:** chunked upload to object storage, a queue, parallel transcoding workers, results back in storage.
+5. **Draw the playback path:** player, then CDN, then a small origin in front of object storage.
+6. **Deep dive on delivery:** segments, adaptive bitrate and the CDN's hit ratio.
+7. **Finish with cost,** viral videos, and failure.
+
+## Design options and trade-offs
+
+| Decision | Options | How to choose |
+| --- | --- | --- |
+| Segment length | Short (2 to 4 seconds) or long (10 seconds) | Short segments adapt faster and start sooner, but mean more requests and metadata |
+| Protocol | HLS or DASH | Both work. HLS has the widest device support, so it is a common default |
+| CDN fill | Pull on first request, or push ahead | Pull is simple. Push, or pre-warm, popular new releases to avoid a miss storm |
+| Transcoding | Every quality at upload, or on demand | Upload-time for popular content. On demand for rarely watched long-tail videos, to save compute |
+| Storage | One tier, or hot and cold | Hot storage for recent and popular videos, cold for the long tail |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "How do you start playback quickly?" | Short first segments, a low starting quality that steps up, and edge caching |
+| "A new video goes viral." | The first viewers miss the CDN. Use an origin shield, coalesce simultaneous misses, and pre-warm if you can predict it |
+| "How do you cut cost?" | A high CDN hit ratio, efficient codecs, tiered storage, and not transcoding the long tail until needed |
+| "How does live streaming differ?" | Segments are produced continuously with a latency target, so there is little time to cache and the transcoding is real time |
+| "How do uploads survive failures?" | Chunked, resumable uploads straight to object storage |
+| "How does the player choose quality?" | It measures its download speed and buffer, then picks the highest rendition it can sustain |
+
+## Common mistakes
+
+- Serving video from application servers instead of a CDN.
+- Transcoding inside the upload request.
+- One large file instead of segments.
+- Forgetting the miss storm when a video suddenly becomes popular.
+- No storage tiers, so cold videos cost as much as hot ones.
+
+<Callout type="interview">
+  "Bandwidth drives this: five million viewers at about three megabits is roughly fifteen terabits per second, so the CDN must serve almost everything. Uploads go in chunks to object storage, a queue triggers parallel transcoding into several renditions cut into short segments, and the player uses adaptive bitrate. The origin is a small, partitioned tier that only sees CDN misses, with an origin shield to coalesce requests."
+</Callout>
 
 ## Check your understanding
 

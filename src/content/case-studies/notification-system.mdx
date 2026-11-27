@@ -3,11 +3,23 @@ export const lesson = {
   summary: "Deliver push, SMS and email at scale through slow, rate-limited third parties, without losing or duplicating messages.",
   level: "intermediate",
   order: 4,
-  minutes: 10,
+  minutes: 14,
   prerequisites: ["concepts/queues", "concepts/pubsub", "concepts/resilience", "concepts/caching"],
 };
 
 # Design a notification system
+
+## In plain words
+
+Think of a post office sorting room. Letters arrive from many senders. They are sorted into urgent and ordinary, and handed to different couriers: a phone courier, a mail courier, a text courier. The couriers are slow, have daily limits, and sometimes go on strike. A good sorting room keeps every letter until a courier confirms delivery, never sends the same letter twice, and lets urgent mail jump the queue.
+
+**Key terms**
+
+- **Channel:** a way to reach a user: push, text or email.
+- **Provider:** the outside company that actually delivers a channel.
+- **Idempotency key:** a unique id that lets you spot a repeated request.
+- **Dead-letter queue:** a holding place for messages that keep failing.
+- **Priority:** how urgent a message is, such as a login code versus a promotion.
 
 Apps tell users things constantly: a delivery update, a one-time code, a friend request, a sale. A notification system takes a request such as "tell user 42 their order shipped" and gets a message to their phone or inbox. The sending is done by third parties (push services, SMS carriers, email providers), which are slow, rate-limited and occasionally down. Everything interesting follows from that.
 
@@ -71,6 +83,50 @@ It sends 20,000 requests per second, 40% lookups and 60% sends. It expects every
 - A provider is down for ten minutes. Do messages wait, fail over to another provider, or switch channel?
 - A time-sensitive notification (a flash sale) sits in a long queue. Is a late notification better than none?
 - How do you let users unsubscribe instantly, when messages are already queued?
+
+## How to approach this in an interview
+
+1. **Clarify.** Which channels? Are they triggered by events, scheduled campaigns, or both? How many per day, and how bursty? What is urgent?
+2. **Estimate.** Average rate, then the burst rate, and the size of the delivery log.
+3. **Define the interface.** One call to send a notification with a user, a template, a priority and an idempotency key.
+4. **Draw the simple design.** API, then preference check, then a queue, then workers, then providers.
+5. **Name the real problems:** slow third parties, duplicates, and urgent messages stuck behind bulk ones.
+6. **Deep dive on reliability:** separate queues, retries with backoff, deduplication and a dead-letter queue.
+7. **Finish with provider failure,** user preferences at send time, and delivery tracking.
+
+## Design options and trade-offs
+
+| Decision | Options | How to choose |
+| --- | --- | --- |
+| Sending | Inside the request, or through a queue | Always a queue: providers are slow and unreliable, and callers should not wait |
+| Queues | One shared queue, or one per channel and priority | Separate queues, so a campaign cannot delay a login code and each provider's limit is respected |
+| Retries | Fixed delay, or exponential backoff with jitter | Backoff with jitter, a retry limit, then the dead-letter queue |
+| Provider failure | One provider, or several with failover | Two providers per important channel, with a circuit breaker to switch |
+| Scheduling | Poll a table, or a delay queue | A delay queue or timer service scales better than polling a large table |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "How do you prevent duplicates?" | An idempotency key on the request, deduplication in the worker, and the provider's own key where supported |
+| "A provider is down." | Circuit breaker, retry later, and fail over to another provider or channel |
+| "How do you prioritise?" | Separate priority queues with more workers for urgent ones |
+| "A user opts out while a message is queued." | Check preferences again at send time, not only when queued |
+| "A campaign sends ten million messages." | Rate-limit per provider, spread over time, and keep urgent traffic on its own lane |
+| "How do you track delivery?" | Provider callbacks into a status log, with an event for each state |
+
+## Common mistakes
+
+- Calling the provider inside the request.
+- One queue for everything.
+- No idempotency, so a retry sends twice.
+- Ignoring each provider's rate limits.
+- Checking preferences only once, long before sending.
+- No dead-letter queue, so one bad message blocks a worker.
+
+<Callout type="interview">
+  "The API validates, checks a cached copy of the user's preferences, writes the message to a per-channel, per-priority queue and returns at once. Workers call providers within their rate limits, with exponential backoff, a circuit breaker and failover to a second provider. Every notification carries an idempotency key, failures end in a dead-letter queue, and delivery status goes into a partitioned log."
+</Callout>
 
 ## Check your understanding
 

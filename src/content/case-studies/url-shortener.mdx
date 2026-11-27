@@ -3,11 +3,23 @@ export const lesson = {
   summary: "Turn long links into short ones and redirect fast: a read-heavy system where a cache does most of the work.",
   level: "beginner",
   order: 1,
-  minutes: 10,
+  minutes: 15,
   prerequisites: ["concepts/scalability", "concepts/caching"],
 };
 
 # Design a URL shortener
+
+## In plain words
+
+Think of a coat check. You hand over a bulky coat (a long web address) and get back a small numbered ticket (the short code). Later, anyone who shows the ticket gets the coat. The coat check does not care what is in your pocket. It only needs to find the right coat very quickly, and to never hand out the same ticket twice.
+
+**Key terms**
+
+- **Short code:** the few characters that stand for the long address.
+- **Redirect:** the response that sends the browser on to the long address.
+- **Base62:** letters and digits, a compact way to write numbers as codes.
+- **Collision:** two different long addresses getting the same code.
+- **Hot link:** one short link that suddenly gets huge traffic.
 
 A URL shortener turns `https://example.com/some/very/long/path?with=params` into something like `sho.rt/aZ3kP9q`. When someone opens the short link, the service sends them to the original. It looks trivial, which makes it a good first case study: the interesting part is handling the traffic.
 
@@ -73,6 +85,48 @@ The simulator sends the 12,000 requests per second peak at your design, with 99%
 - What happens to your cache hit ratio when a link goes viral? Does one hot key worry you? See [partitioning](/learn/concepts/partitioning).
 - A cached redirect can outlive a deleted link. How stale is acceptable?
 - If the database primary fails, which links can no longer be created, and which can still be read?
+
+## How to approach this in an interview
+
+1. **Clarify.** Ask about custom aliases, link expiry, analytics, whether links can be deleted, and the scale (new links per month, reads per write).
+2. **Estimate.** Writes per second, reads per second (expect about 100 times more), storage over five years, and how long a code must be.
+3. **Sketch the interface.** One call to create a short link, one to follow it: `POST /links` with the long address, and `GET /code` that answers with a redirect.
+4. **Draw the simple design.** Load balancer, app servers, a database that maps code to address.
+5. **Add the cache.** The workload is almost all reads of a few popular links, so a cache removes most database traffic.
+6. **Deep dive on code generation,** then on the redirect path.
+7. **Finish with scale and failure:** replicas, partitioning by code, what happens when a link goes viral, and how analytics stay off the redirect path.
+
+## Design options and trade-offs
+
+| Decision | Options | How to choose |
+| --- | --- | --- |
+| Generating the code | Hash the long address and take the first characters. Encode a counter in base 62. Give each server a block of numbers | Hashing is stateless but needs collision checks. A counter never collides but needs coordination and hides nothing. Blocks avoid per-link coordination and are the usual best answer |
+| Redirect status | 301 (permanent) or 302 (temporary) | 301 lets browsers cache it, which cuts load but hides repeat clicks. Choose 302 if you need click analytics |
+| Storage | Relational database or key-value store | The data is a simple lookup by code, so a key-value store scales easily. A relational database is fine at moderate scale and easier to start with |
+| What to cache | Code to address, with a time to live | Cache popular codes. Keep the time to live short enough that deletions take effect |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "How do you avoid collisions?" | Counter or block-based codes never collide. For hashes, check for an existing code and retry with a salt |
+| "How do you generate unique codes across servers?" | Each server owns a range from a coordinator, or uses a Snowflake-style id encoded in base 62 |
+| "301 or 302?" | The trade-off between load and analytics, as in the table above |
+| "One link goes viral." | The cache absorbs it. For extreme cases, replicate that entry across cache nodes, and use a CDN for the redirect |
+| "How do deleted or expired links work with the cache?" | A short time to live, plus explicit invalidation on delete |
+| "How would you add analytics?" | Log the click to a queue and count it asynchronously, never inside the redirect |
+
+## Common mistakes
+
+- Sequential codes that anyone can guess and walk through.
+- No cache, so every redirect hits the database.
+- Writing analytics synchronously on the redirect path.
+- Hashing with no plan for collisions.
+- Forgetting the code length maths: 7 base-62 characters is plenty for billions of links.
+
+<Callout type="interview">
+  "I would size it first: about 40 writes and 4,000 reads per second, so it is read-heavy. A load balancer fronts stateless app servers, with a cache for hot codes and a replicated key-value store behind it. Codes come from per-server number blocks encoded in base 62, so there are no collisions. I would use 302 so we can count clicks, and send analytics through a queue."
+</Callout>
 
 ## Check your understanding
 

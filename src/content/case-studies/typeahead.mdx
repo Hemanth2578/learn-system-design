@@ -3,11 +3,23 @@ export const lesson = {
   summary: "Show the best completions as someone types, fast enough to feel instant, for a very repetitive stream of requests.",
   level: "intermediate",
   order: 3,
-  minutes: 10,
+  minutes: 14,
   prerequisites: ["concepts/search", "concepts/caching", "concepts/queues"],
 };
 
 # Design typeahead suggestions
+
+## In plain words
+
+Imagine a librarian who finishes your sentences. As you start "how to", they instantly suggest the most common endings, because they memorised the popular ones ahead of time instead of working them out while you wait. Typeahead does this for search boxes: it keeps a ready-made list of the best completions for every beginning, and looks one up in a few milliseconds.
+
+**Key terms**
+
+- **Prefix:** the beginning of a query, such as "how t".
+- **Top-k:** the best few suggestions, for example the top five.
+- **Trie:** a tree where each step is one more character of a prefix.
+- **Debounce:** wait a moment after the last keystroke before asking.
+- **Ranking:** deciding which suggestions appear first, usually by popularity.
 
 When you type "how to" into a search box, a list of completions appears before you finish. It must feel instant, so the budget is on the order of 100 milliseconds including the network. The twist is the traffic: tiny requests, enormous in number, and extremely repetitive.
 
@@ -67,6 +79,49 @@ It sends 40,000 requests per second at 99% reads, and expects a slowest-1% laten
 - How fresh must trending queries be? Rebuilding every hour is cheap. Rebuilding every minute is not.
 - How do you personalise suggestions without destroying the edge cache hit ratio?
 - How do you keep offensive or illegal suggestions out of the table?
+
+## How to approach this in an interview
+
+1. **Clarify.** Are suggestions global or personalised? How many languages? How fresh must trending queries be? How many suggestions are shown?
+2. **Estimate.** Requests per second (many per search), and note that nearly all are reads of a prefix.
+3. **Define the interface.** `GET /suggest?q=prefix` returning a short list, and a way to log completed searches.
+4. **Name the key idea:** precompute the top suggestions for every prefix, so serving is one lookup.
+5. **Draw the serving path:** edge cache, then app servers, then a cache, then the prefix data store.
+6. **Draw the offline path:** search logs, a queue, aggregation, and a rebuild of the prefix table.
+7. **Deep dive** on the data structure and on freshness, then finish with scale and failure.
+
+## Design options and trade-offs
+
+| Decision | Options | How to choose |
+| --- | --- | --- |
+| Data structure | A trie in memory, a key-value table from prefix to suggestions, or a search engine | A key-value table of prefix to top suggestions is simple, cacheable and shardable. A trie saves space but is harder to distribute |
+| Freshness | Rebuild hourly, or update continuously | Hourly batches are cheap and enough for most. Add a fast path only for trending terms |
+| Personalisation | Global list only, or a personal layer on top | Keep the global list at the edge. Blend a small personal list in the client or at the end |
+| Where to cache | The CDN, an application cache, or the browser | All three: popular prefixes at the edge, the rest in a cache, recent ones in the browser |
+| When to start suggesting | After one character, or after two or three | Wait for two or three: short prefixes are the least useful and the most expensive |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "Trie or key-value?" | A precomputed prefix table makes serving one lookup and caches well. A trie is compact but the nodes are awkward to shard and update |
+| "How do you handle trending queries?" | A separate, faster pipeline for rising terms, merged with the slow, stable ranking |
+| "How do you scale the storage?" | Partition by prefix, with the shortest prefixes cached because they are hottest |
+| "How do you personalise without losing the edge cache?" | Serve the shared result from the edge and merge the personal suggestions in the client |
+| "How do you keep out offensive suggestions?" | A blocklist applied when the table is built, and again at read time for urgent removals |
+| "What is the latency budget?" | Around 100 milliseconds end to end, so a lookup, not a computation, and the edge answers most |
+
+## Common mistakes
+
+- Querying the database on every keystroke.
+- No debounce on the client, so most requests are wasted.
+- Recomputing the top suggestions when a request arrives.
+- Keeping the entire trie on one machine.
+- Treating a failure as a blocker: if suggestions fail, the search box must still work.
+
+<Callout type="interview">
+  "I would precompute the top five suggestions for each prefix offline from search logs, and store them as a prefix-to-list table. Serving is a single lookup, behind a CDN and a cache, so most requests never reach a server. Logs flow through a queue into an hourly rebuild, with a fast path for trending terms. The client debounces and starts after two characters."
+</Callout>
 
 ## Check your understanding
 

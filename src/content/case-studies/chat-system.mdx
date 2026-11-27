@@ -3,11 +3,23 @@ export const lesson = {
   summary: "Deliver messages in real time, keep each conversation in order, and never lose a message.",
   level: "advanced",
   order: 1,
-  minutes: 10,
+  minutes: 14,
   prerequisites: ["concepts/queues", "concepts/partitioning", "concepts/consistency"],
 };
 
 # Design a chat system
+
+## In plain words
+
+Imagine a post office with instant delivery. Each person keeps a phone line open to the post office. When someone sends you a message, the post office passes it straight down your line. If you are away, it keeps the message in your mailbox until you return, and puts a note through your door. Every message gets a number so a conversation always reads in the right order.
+
+**Key terms**
+
+- **WebSocket:** a connection that stays open so either side can send at any time.
+- **Connection server:** the machine that holds the open connections.
+- **Sequence number:** a counter that puts a conversation's messages in order.
+- **Delivery receipt:** the confirmation that a message arrived.
+- **Presence:** whether someone is online.
 
 A chat system moves small messages between people with low delay, keeps a durable history, and has to cope with users who are online one minute and offline the next. It is the opposite of the URL shortener: write-heavy, stateful, and order matters.
 
@@ -71,6 +83,49 @@ It sends the 12,000 requests per second peak, mostly sends (75% writes). It chec
 - A group with 100,000 members: do you fan the message out to each member, or let members pull it?
 - A connection server dies. What do its 100,000 users experience, and how fast do they recover?
 - Do you need every device to see exactly the same order, or only the same set of messages eventually? See [consistency](/learn/concepts/consistency).
+
+## How to approach this in an interview
+
+1. **Clarify.** One-to-one, groups, or both? How large can a group be? Media? Message history? Several devices per user? How many users and messages?
+2. **Estimate.** Messages per second at peak, concurrent connections, and storage per year.
+3. **Define the interface.** Send a message, receive messages over a connection, fetch history after a sequence number.
+4. **Draw the simple design.** Clients connect to connection servers, which store messages in a database.
+5. **Name the real problems:** many long-lived connections, order, delivery to an offline user, and duplicates.
+6. **Deep dive on delivery:** routing a message to the right connection server, ordering with sequence numbers, and offline handling.
+7. **Finish with groups,** presence, scale and failure.
+
+## Design options and trade-offs
+
+| Decision | Options | How to choose |
+| --- | --- | --- |
+| Transport | Polling, long polling, or WebSocket | WebSocket for low delay and low overhead. Long polling as a fallback |
+| Routing to the recipient | Look up the recipient's connection server, or publish to a topic that every server hears | A lookup (a map of user to server) is precise. Publish-subscribe between servers is simpler and scales |
+| Storing messages | In the delivery path, or through a queue | A queue, so a database slowdown never delays delivery or loses messages |
+| Ordering | Global, or per conversation | Per conversation, with a sequence number. Global ordering is expensive and unnecessary |
+| Group messages | Copy to each member, or store once and let members read | Store once, then deliver to online members. Copy only the notification to offline ones |
+
+## Trade-offs interviewers probe
+
+| They ask | A strong answer covers |
+| --- | --- |
+| "How do you guarantee order?" | A sequence number per conversation, assigned in one place, with clients sorting by it |
+| "A message is delivered twice." | Message ids and idempotent handling, so repeats are recognised and dropped |
+| "The recipient is offline." | Persist the message, send a push notification, and deliver the backlog after the last sequence number they saw |
+| "A group has 100,000 members." | Do not copy per member. Store once, fan out to online members in batches, and let others pull |
+| "How do you scale connections?" | Many connection servers behind a load balancer, each holding around a hundred thousand connections, with a user-to-server map |
+| "How do you show who is online?" | Heartbeats, with presence updates limited to a user's contacts and rate-limited |
+
+## Common mistakes
+
+- Using plain HTTP polling for a real-time feature.
+- Writing to the database inside the delivery path.
+- Trying to order messages globally.
+- Forgetting reconnects: clients must resume from the last sequence number.
+- Unbounded fan-out in big groups.
+
+<Callout type="interview">
+  "Clients hold WebSocket connections to a fleet of connection servers. A send goes onto a queue, where it gets a per-conversation sequence number and is stored, and is also routed to the recipient's connection server for immediate delivery. If they are offline, they get a push notification and fetch everything after their last sequence number. Clients treat a repeated message id as one message."
+</Callout>
 
 ## Check your understanding
 

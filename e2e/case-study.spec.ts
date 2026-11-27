@@ -41,6 +41,19 @@ test("every study's sample solution passes every check", async ({ page }) => {
   }
 });
 
+test("every case study teaches how to present it in an interview", async ({ page }) => {
+  for (const id of [
+    "url-shortener", "rate-limiter", "news-feed", "typeahead", "notification-system", "chat-system", "video-streaming",
+    "web-crawler", "file-sync", "ride-sharing", "payments", "key-value-store", "ticket-booking",
+  ]) {
+    await page.goto(`/learn/case-studies/${id}`, ready);
+    for (const heading of [/^In plain words$/, /^How to approach this in an interview$/, /^Design options and trade-offs$/, /^Trade-offs interviewers probe$/, /^Common mistakes$/]) {
+      expect(await page.getByRole("heading", { level: 2, name: heading }).count(), `${id} ${heading}`).toBe(1);
+    }
+    expect(await page.getByText("In the interview", { exact: true }).count(), `${id} interview tip`).toBeGreaterThanOrEqual(1);
+  }
+});
+
 test("the lesson links to its canvas, and the canvas links back", async ({ page }) => {
   await page.goto("/learn/case-studies/url-shortener", ready);
   await page.getByRole("link", { name: "Design it on the canvas" }).click();
