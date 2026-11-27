@@ -1,0 +1,104 @@
+export const lesson = {
+  title: "Design a news feed",
+  summary: "Show each user a fresh timeline from the people they follow, and decide when to do the work: at write time or read time.",
+  order: 2,
+  minutes: 10,
+  prerequisites: ["concepts/queues", "concepts/caching", "concepts/partitioning"],
+};
+
+# Design a news feed
+
+A news feed shows each user a stream of recent posts from the accounts they follow. The challenge is that a post is written once but read by many people, and everyone expects their feed to open instantly.
+
+## Requirements
+
+**Functional**
+
+- Users publish posts.
+- Users follow other users.
+- A user's home feed shows recent posts from the people they follow, newest first.
+
+**Non-functional**
+
+- Opening the feed is fast: well under half a second for almost everyone.
+- A new post shows up in followers' feeds within seconds, not instantly.
+- The service tolerates failures. A feed that is a few seconds old is acceptable.
+
+## Back-of-envelope estimate
+
+Assume 50 million daily users, each opening the feed 10 times a day and posting about once every two days.
+
+| Quantity | Calculation | Result |
+| --- | --- | --- |
+| Feed reads per second | 50,000,000 x 10 / 86,400 | about 5,800 |
+| Peak feed reads per second | 5,800 x 3 | about 17,000 |
+| Posts per second | 50,000,000 x 0.5 / 86,400 | about 290 |
+| Peak posts per second | 290 x 3 | about 900 |
+| Read to write ratio | 17,000 / 900 | about 19 to 1 |
+| Timeline storage | 50,000,000 users x 800 entries x 8 bytes | about 320 GB |
+
+Reads dominate, and the timeline store needs only post ids, so it is compact. The pressure comes from **fan-out**: one post must reach every follower.
+
+## The central choice: fan-out on write or on read
+
+| | Fan-out on write (push) | Fan-out on read (pull) |
+| --- | --- | --- |
+| When the work happens | When a post is published, it is copied into each follower's timeline | When the feed is opened, posts are fetched from everyone the user follows |
+| Read cost | One cheap lookup | Many lookups, merged and sorted |
+| Write cost | One post becomes one insert per follower | One insert |
+| Weakness | An account with millions of followers causes an enormous burst of writes | Slow feed loads, repeated on every refresh |
+
+With an average of 200 followers, 900 posts per second at peak becomes about 180,000 timeline inserts per second. Doing that inside the request would be hopeless, so it happens **asynchronously**: the post goes onto a [queue](/learn/concepts/queues), and workers deliver it to timelines. The author does not wait.
+
+Real systems usually combine both: push for ordinary accounts, and pull at read time for the few accounts with huge audiences, merging the two.
+
+## Shaping the design
+
+1. **Reads go to a feed cache.** A user's recent feed is requested many times, so keep it in memory, as in the [caching lesson](/learn/concepts/caching).
+2. **Writes go through a queue to workers.** The queue absorbs bursts and takes fan-out off the request path.
+3. **A partitioned timeline store.** Partition by user id so that each user's feed lives together, and add shards as users grow. See [partitioning](/learn/concepts/partitioning).
+4. **Replicas everywhere.** No single component should be able to take the feed down.
+
+In the canvas you give each connection its own **route**: select the line from the app servers to the cache and set it to reads only, and the line to the queue to writes only.
+
+## What the checker looks at
+
+It sends the 18,000 requests per second peak at 95% reads. It checks capacity and a 500 ms latency limit, headroom, a cache for reads, a queue for the write path, that the workers keep up with no growing backlog, that the timeline store has more than one shard, no single point of failure, and that losing an app server is survivable.
+
+<Callout type="warning">
+  The simulator counts each post as one write. In reality each post becomes hundreds of timeline inserts, so size your workers and shards with more margin than the checker demands.
+</Callout>
+
+<StudyLink id="news-feed">Design it on the canvas</StudyLink>
+
+## Trade-offs to think about afterwards
+
+- A user follows 5,000 accounts. Is a pure push design still affordable for them?
+- A celebrity with 20 million followers posts. What does the queue look like?
+- What does a user see if the cache is empty after a restart? How would you avoid a stampede?
+
+## Check your understanding
+
+<Quiz
+  question="Why is fan-out on write done through a queue rather than inside the request that publishes the post?"
+  options={[
+    "A post becomes many timeline inserts, and the author should not wait for them or be affected by bursts.",
+    "Queues make the timeline store consistent.",
+    "Queues remove the need for a cache.",
+    "Publishing posts is always slower than reading them.",
+  ]}
+  answer={0}
+  explanation="Fan-out multiplies one write into many. Doing it asynchronously keeps publishing fast and lets the queue absorb spikes."
+/>
+
+<Quiz
+  question="What is the main weakness of a pure push (fan-out on write) design?"
+  options={[
+    "Feed reads become very slow.",
+    "An account with a huge number of followers causes a burst of writes.",
+    "It cannot be cached.",
+    "Posts can never be deleted.",
+  ]}
+  answer={1}
+  explanation="Push makes reads cheap but multiplies each post by the follower count, which is expensive for very popular accounts. Hybrid designs pull those accounts at read time."
+/>

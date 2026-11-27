@@ -2,7 +2,8 @@
 
 import "@xyflow/react/dist/style.css";
 import { Background, Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow, type NodeTypes } from "@xyflow/react";
-import { useMemo, type DragEvent } from "react";
+import { useEffect, useMemo, type DragEvent } from "react";
+import type { StudyConfig } from "@/content/studies";
 import { ComponentNode } from "./ComponentNode";
 import { MetricsPanel } from "./MetricsPanel";
 import { DRAG_MIME, Sidebar } from "./Sidebar";
@@ -71,7 +72,15 @@ function Canvas() {
   );
 }
 
-export function Playground() {
+/** The free playground, or a guided case study when `study` is given. */
+export function Playground({ study }: { study?: StudyConfig }) {
+  const enterStudy = useDesignStore((s) => s.enterStudy);
+  const clearStudy = useDesignStore((s) => s.clearStudy);
+  useEffect(() => {
+    if (study) enterStudy(study);
+    else clearStudy();
+  }, [study, enterStudy, clearStudy]);
+
   return (
     <ReactFlowProvider>
       <div className="flex h-dvh flex-col">

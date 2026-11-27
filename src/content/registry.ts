@@ -1,5 +1,8 @@
 import type { ComponentType } from "react";
 import { makeSummary, validateCatalog, type LessonSummary, type Track } from "@/lib/lessons";
+import * as chatSystem from "./case-studies/chat-system.mdx";
+import * as newsFeed from "./case-studies/news-feed.mdx";
+import * as urlShortener from "./case-studies/url-shortener.mdx";
 import * as caching from "./concepts/caching.mdx";
 import * as consistency from "./concepts/consistency.mdx";
 import * as partitioning from "./concepts/partitioning.mdx";
@@ -31,6 +34,9 @@ export const ENTRIES: readonly LessonEntry[] = [
   entry("concepts", "caching", caching),
   entry("concepts", "consistency", consistency),
   entry("concepts", "queues", queues),
+  entry("case-studies", "url-shortener", urlShortener),
+  entry("case-studies", "news-feed", newsFeed),
+  entry("case-studies", "chat-system", chatSystem),
 ];
 
 export const LESSONS: readonly LessonSummary[] = ENTRIES.map((e) => e.summary);

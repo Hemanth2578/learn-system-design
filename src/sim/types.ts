@@ -24,9 +24,13 @@ export interface DesignNode {
   readonly config?: NodeConfig;
 }
 
+/** Which requests a connection carries. Omitted means "all". */
+export type Route = "all" | "read" | "write";
+
 export interface DesignEdge {
   readonly source: string;
   readonly target: string;
+  readonly route?: Route;
 }
 
 export interface Design {
@@ -49,12 +53,17 @@ export interface NodeMetrics {
   readonly id: string;
   readonly inboundRps: number;
   readonly servedRps: number;
+  /** Everything this node could not handle, user-facing and queued work together. */
   readonly droppedRps: number;
+  /** Dropped user-facing requests: these are errors. */
+  readonly syncDroppedRps: number;
+  /** Dropped queued work: this is backlog, not an error. */
+  readonly asyncDroppedRps: number;
   /** Load divided by capacity. Above 1 means overloaded. */
   readonly utilization: number;
   readonly p50Ms: number;
   readonly p99Ms: number;
-  /** True when the node sits behind a queue, off the user's request path. */
+  /** True when ALL traffic here arrives through a queue, so the node is off the user's request path. */
   readonly async: boolean;
   readonly failed: boolean;
 }

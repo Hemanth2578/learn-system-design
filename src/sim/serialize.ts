@@ -32,7 +32,9 @@ const savedDesignSchema = z
         }),
       )
       .max(MAX_NODES),
-    edges: z.array(z.object({ source: z.string(), target: z.string() })).max(MAX_EDGES),
+    edges: z
+      .array(z.object({ source: z.string(), target: z.string(), route: z.enum(["all", "read", "write"]).optional() }))
+      .max(MAX_EDGES),
   })
   .refine((d) => new Set(d.nodes.map((n) => n.id)).size === d.nodes.length, {
     message: "Duplicate node ids",

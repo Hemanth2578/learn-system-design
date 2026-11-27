@@ -2,6 +2,7 @@
 
 import type { SimError } from "@/sim";
 import { catalogEntry, fmtMs, fmtRps } from "./catalog";
+import { RubricPanel } from "./RubricPanel";
 import { useDesignStore } from "./store";
 
 const ERROR_TEXT: Record<SimError, string> = {
@@ -136,6 +137,7 @@ function Issues() {
 export function MetricsPanel() {
   return (
     <aside aria-label="Workload and results" className="w-72 shrink-0 space-y-6 overflow-y-auto border-l border-zinc-200 p-3 dark:border-zinc-800">
+      <RubricPanel />
       <Workload />
       <Results />
       <Issues />

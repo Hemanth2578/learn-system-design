@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ComponentProps } from "react";
 import { Callout } from "@/components/learn/Callout";
 import { Quiz } from "@/components/learn/Quiz";
+import { StudyLink } from "@/components/learn/StudyLink";
 import { BacklogDemo } from "@/components/learn/widgets/BacklogDemo";
 import { CacheDemo } from "@/components/learn/widgets/CacheDemo";
 import { PartitionDemo } from "@/components/learn/widgets/PartitionDemo";
@@ -39,6 +40,7 @@ const components: MDXComponents = {
   a: Anchor,
   Callout,
   Quiz,
+  StudyLink,
   ScalingDemo,
   ReplicationDemo,
   PartitionDemo,

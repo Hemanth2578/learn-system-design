@@ -19,6 +19,12 @@ describe("design serialization", () => {
     expect(result).toEqual({ ok: true, value: valid });
   });
 
+  it("keeps connection routes and rejects unknown ones", () => {
+    const routed: SavedDesign = { ...valid, edges: [{ source: "client-1", target: "app-1", route: "write" }] };
+    expect(parseDesign(serializeDesign(routed))).toEqual({ ok: true, value: routed });
+    expect(parseDesign(withChange({ edges: [{ source: "client-1", target: "app-1", route: "sideways" }] })).ok).toBe(false);
+  });
+
   it("rejects text that is not JSON", () => {
     expect(parseDesign("{nope")).toEqual({ ok: false, error: "The file is not valid JSON." });
   });

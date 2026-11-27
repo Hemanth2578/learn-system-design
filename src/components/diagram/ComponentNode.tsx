@@ -41,8 +41,10 @@ export const ComponentNode = memo(function ComponentNode({ id, data, selected }:
           <dd className="text-right">{metrics.failed ? "n/a" : fmtMs(metrics.p50Ms)}</dd>
           {metrics.droppedRps > 0.5 && (
             <>
-              <dt className="text-zinc-600 dark:text-zinc-400">{metrics.async ? "Backlog" : "Dropped"}</dt>
-              <dd className="text-right">{fmtRps(metrics.droppedRps)}/s</dd>
+              <dt className="text-zinc-600 dark:text-zinc-400">
+                {metrics.asyncDroppedRps > metrics.syncDroppedRps ? "Backlog" : "Dropped"}
+              </dt>
+              <dd className="text-right">{fmtRps(Math.max(metrics.asyncDroppedRps, metrics.syncDroppedRps))}/s</dd>
             </>
           )}
         </dl>

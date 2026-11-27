@@ -128,6 +128,94 @@ describe("simulate", () => {
     expect(r.p50Ms).toBeCloseTo(queueOnly.p50Ms);
   });
 
+  it("sends reads and writes down different connections when routes say so", () => {
+    const d: Design = {
+      nodes: [node("c", "client"), node("a", "appServer", { replicas: 10 }), node("k", "cache"), node("q", "queue")],
+      edges: [
+        { source: "c", target: "a" },
+        { source: "a", target: "k", route: "read" },
+        { source: "a", target: "q", route: "write" },
+      ],
+    };
+    const r = ok(simulate(d, { rps: 1000, readRatio: 0.9 }));
+    expect(r.nodes.k.inboundRps).toBeCloseTo(900);
+    expect(r.nodes.q.inboundRps).toBeCloseTo(100);
+  });
+
+  it("splits one kind of request evenly among the connections that accept it", () => {
+    const d: Design = {
+      nodes: [node("c", "client"), node("a", "appServer", { replicas: 10 }), node("k1", "cache"), node("k2", "cache"), node("db", "sqlDb")],
+      edges: [
+        { source: "c", target: "a" },
+        { source: "a", target: "k1", route: "read" },
+        { source: "a", target: "k2", route: "read" },
+        { source: "a", target: "db", route: "write" },
+      ],
+    };
+    const r = ok(simulate(d, { rps: 1000, readRatio: 0.8 }));
+    expect(r.nodes.k1.inboundRps).toBeCloseTo(400);
+    expect(r.nodes.k2.inboundRps).toBeCloseTo(400);
+    expect(r.nodes.db.inboundRps).toBeCloseTo(200);
+  });
+
+  it("ends a request at a node that has no connection for it", () => {
+    const d: Design = {
+      nodes: [node("c", "client"), node("a", "appServer", { replicas: 2 }), node("q", "queue")],
+      edges: [
+        { source: "c", target: "a" },
+        { source: "a", target: "q", route: "write" },
+      ],
+    };
+    const r = ok(simulate(d, { rps: 1000, readRatio: 0.5 }));
+    expect(r.errorRate).toBe(0);
+    expect(r.nodes.q.inboundRps).toBeCloseTo(500);
+  });
+
+  it("a load balancer drops only the kind of request whose targets have all failed", () => {
+    const d: Design = {
+      nodes: [node("c", "client"), node("lb", "loadBalancer"), node("r", "appServer", { replicas: 2 }), node("w", "appServer", { replicas: 2 })],
+      edges: [
+        { source: "c", target: "lb" },
+        { source: "lb", target: "r", route: "read" },
+        { source: "lb", target: "w", route: "write" },
+      ],
+    };
+    const r = ok(simulate(d, { rps: 1000, readRatio: 0.7 }, { failedNodeIds: ["w"] }));
+    expect(r.errorRate).toBeCloseTo(0.3);
+    expect(r.nodes.r.inboundRps).toBeCloseTo(700);
+  });
+
+  it("keeps user-facing and queued traffic apart at a node that receives both", () => {
+    // Reads go straight to the database (user-facing). Writes go through a queue to a worker, then the same database.
+    const d: Design = {
+      nodes: [
+        node("c", "client"),
+        node("a", "appServer", { replicas: 10 }),
+        node("q", "queue"),
+        node("w", "appServer", { replicas: 10 }),
+        node("db", "sqlDb", { replicas: 2 }),
+      ],
+      edges: [
+        { source: "c", target: "a" },
+        { source: "a", target: "db", route: "read" },
+        { source: "a", target: "q", route: "write" },
+        { source: "q", target: "w" },
+        { source: "w", target: "db" },
+      ],
+    };
+    const calm = ok(simulate(d, { rps: 1000, readRatio: 0.9 }));
+    expect(calm.nodes.db.async).toBe(false);
+    expect(calm.nodes.w.async).toBe(true);
+    expect(calm.errorRate).toBe(0);
+    expect(calm.backlogRps).toBe(0);
+
+    // Heavy writes overload the database. Queued writes that cannot be applied become backlog, never user-facing errors.
+    const heavy = ok(simulate(d, { rps: 6000, readRatio: 0.1 }));
+    expect(heavy.nodes.db.asyncDroppedRps).toBeGreaterThan(0);
+    expect(heavy.backlogRps).toBeCloseTo(heavy.nodes.db.asyncDroppedRps);
+    expect(heavy.errorRate).toBeCloseTo(heavy.nodes.db.syncDroppedRps / 6000);
+  });
+
   it("splits workload across multiple clients", () => {
     const d: Design = {
       nodes: [node("c1", "client"), node("c2", "client"), node("a", "appServer", { replicas: 4 })],

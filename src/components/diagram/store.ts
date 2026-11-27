@@ -8,9 +8,11 @@ import {
 } from "@xyflow/react";
 import { create } from "zustand";
 import { simulate, validate } from "@/sim";
-import type { Design, Issue, NodeConfig, NodeKind, SimResult, Workload } from "@/sim";
+import type { Design, Issue, NodeConfig, NodeKind, Route, SimResult, Workload } from "@/sim";
+import type { StudyConfig } from "@/content/studies";
+import { evaluateRubric, type CheckResult } from "@/sim/rubric";
 import { topoSort } from "@/sim/graph";
-import { parseDesign, serializeDesign } from "@/sim/serialize";
+import { parseDesign, serializeDesign, type SavedDesign } from "@/sim/serialize";
 import { checkpoint, emptyTimeline, redo as redoStep, undo as undoStep, type Timeline } from "@/sim/timeline";
 
 export type ComponentData = { kind: NodeKind; config: NodeConfig } & Record<string, unknown>;
@@ -28,11 +30,15 @@ interface Core {
   /** Failure scenario: ids of components currently "down". Not part of the design history. */
   failed: string[];
   running: boolean;
+  /** The case study being worked on, or null in the free playground. */
+  study: StudyConfig | null;
 }
 
 interface Derived {
   result: SimResult;
   issues: Issue[];
+  /** Rubric results for the current study. Empty in the free playground. */
+  rubric: CheckResult[];
 }
 
 interface Actions {
@@ -46,6 +52,13 @@ interface Actions {
   /** Call once before a burst of changes (a drag, a slider) so it undoes as one step. */
   beginEdit: () => void;
   updateConfig: (id: string, patch: Partial<NodeConfig>, record?: boolean) => void;
+  setEdgeRoute: (id: string, route: Route) => void;
+  /** Start a case study. Does nothing if that study is already open, so navigating back keeps your work. */
+  enterStudy: (study: StudyConfig) => void;
+  /** Replace the canvas with the study's starter or sample solution. One undo step brings the old design back. */
+  loadStudy: (study: StudyConfig, which: "starter" | "solution") => void;
+  /** Leave case-study mode and return to the free playground. */
+  clearStudy: () => void;
   toggleFailed: (id: string) => void;
   setWorkload: (patch: Partial<Workload>) => void;
   setRunning: (running: boolean) => void;
@@ -64,7 +77,21 @@ const MAX_RPS = 10_000_000;
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
 const arrow = { type: MarkerType.ArrowClosed } as const;
-const makeEdge = (source: string, target: string): Edge => ({ id: `${source}->${target}`, source, target, markerEnd: arrow });
+const ROUTE_LABELS: Record<Route, string | undefined> = { all: undefined, read: "reads only", write: "writes only" };
+
+export const routeOf = (edge: Edge): Route => {
+  const route = edge.data?.route;
+  return route === "read" || route === "write" ? route : "all";
+};
+
+const makeEdge = (source: string, target: string, route: Route = "all"): Edge => ({
+  id: `${source}->${target}`,
+  source,
+  target,
+  markerEnd: arrow,
+  data: { route },
+  label: ROUTE_LABELS[route],
+});
 const makeNode = (id: string, kind: NodeKind, position: { x: number; y: number }, config: NodeConfig = {}): CompNode => ({
   id,
   type: "component",
@@ -75,15 +102,26 @@ const makeNode = (id: string, kind: NodeKind, position: { x: number; y: number }
 export function toDesign(nodes: readonly CompNode[], edges: readonly Edge[]): Design {
   return {
     nodes: nodes.map((n) => ({ id: n.id, kind: n.data.kind, config: n.data.config })),
-    edges: edges.map((e) => ({ source: e.source, target: e.target })),
+    edges: edges.map((e) => ({ source: e.source, target: e.target, route: routeOf(e) })),
   };
 }
 
-function derive(core: Pick<Core, "nodes" | "edges" | "workload" | "failed">): Derived {
+function derive(core: Pick<Core, "nodes" | "edges" | "workload" | "failed" | "study">): Derived {
   const design = toDesign(core.nodes, core.edges);
   return {
     result: simulate(design, core.workload, { failedNodeIds: core.failed }),
     issues: validate(design, core.workload),
+    rubric: core.study ? evaluateRubric(design, core.study.checks) : [],
+  };
+}
+
+/** The canvas state a saved design describes. Shared by file import and case-study loading. */
+function fromSaved(saved: SavedDesign): Pick<Core, "nodes" | "edges" | "workload" | "failed"> {
+  return {
+    nodes: saved.nodes.map((n) => makeNode(n.id, n.kind, n.position, n.config ?? {})),
+    edges: saved.edges.map((e) => makeEdge(e.source, e.target, e.route)),
+    workload: saved.workload,
+    failed: [],
   };
 }
 
@@ -117,8 +155,9 @@ export const useDesignStore = create<DesignState>()((set, get) => {
   return {
     ...initial,
     running: false,
+    study: null,
     timeline: emptyTimeline<Snapshot>(),
-    ...derive(initial),
+    ...derive({ ...initial, study: null }),
 
     onNodesChange: (changes) => {
       const removed = new Set(changes.getByType("remove").map((c) => c.id));
@@ -190,6 +229,27 @@ export const useDesignStore = create<DesignState>()((set, get) => {
       });
     },
 
+    setEdgeRoute: (id, route) => {
+      apply({
+        edges: get().edges.map((e) => (e.id === id ? { ...e, data: { ...e.data, route }, label: ROUTE_LABELS[route] } : e)),
+        timeline: recorded(),
+      });
+    },
+
+    enterStudy: (study) => {
+      if (get().study?.id === study.id) return;
+      apply({ ...fromSaved(study.starter), study, timeline: emptyTimeline<Snapshot>() });
+    },
+
+    loadStudy: (study, which) => {
+      apply({ ...fromSaved(which === "solution" ? study.solution : study.starter), study, timeline: recorded() });
+    },
+
+    clearStudy: () => {
+      if (get().study === null) return;
+      apply({ ...starter(), study: null, timeline: emptyTimeline<Snapshot>() });
+    },
+
     toggleFailed: (id) => {
       const { failed } = get();
       apply({ failed: failed.includes(id) ? failed.filter((f) => f !== id) : [...failed, id] });
@@ -217,7 +277,10 @@ export const useDesignStore = create<DesignState>()((set, get) => {
       if (step) apply({ ...step.live, timeline: step.timeline });
     },
 
-    reset: () => apply({ ...starter(), timeline: recorded() }),
+    reset: () => {
+      const { study } = get();
+      apply({ ...(study ? fromSaved(study.starter) : starter()), timeline: recorded() });
+    },
 
     exportDesign: () => {
       const { nodes, edges, workload } = get();
@@ -230,22 +293,15 @@ export const useDesignStore = create<DesignState>()((set, get) => {
           config: n.data.config,
           position: { x: n.position.x, y: n.position.y },
         })),
-        edges: edges.map((e) => ({ source: e.source, target: e.target })),
+        edges: edges.map((e) => ({ source: e.source, target: e.target, route: routeOf(e) })),
       });
     },
 
     importDesign: (text) => {
       const parsed = parseDesign(text);
       if (!parsed.ok) return parsed.error;
-      const { nodes, edges, workload } = parsed.value;
-      if (topoSort({ nodes, edges }) === null) return "The design has a loop. Requests must flow one way.";
-      apply({
-        nodes: nodes.map((n) => makeNode(n.id, n.kind, n.position, n.config ?? {})),
-        edges: edges.map((e) => makeEdge(e.source, e.target)),
-        workload,
-        failed: [],
-        timeline: recorded(),
-      });
+      if (topoSort(parsed.value) === null) return "The design has a loop. Requests must flow one way.";
+      apply({ ...fromSaved(parsed.value), timeline: recorded() });
       return null;
     },
   };

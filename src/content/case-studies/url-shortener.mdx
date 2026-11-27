@@ -1,0 +1,100 @@
+export const lesson = {
+  title: "Design a URL shortener",
+  summary: "Turn long links into short ones and redirect fast: a read-heavy system where a cache does most of the work.",
+  order: 1,
+  minutes: 10,
+  prerequisites: ["concepts/scalability", "concepts/caching"],
+};
+
+# Design a URL shortener
+
+A URL shortener turns `https://example.com/some/very/long/path?with=params` into something like `sho.rt/aZ3kP9q`. When someone opens the short link, the service sends them to the original. It looks trivial, which makes it a good first case study: the interesting part is handling the traffic.
+
+## Requirements
+
+**Functional**
+
+- Given a long URL, create a short one.
+- Given a short URL, redirect to the original.
+- Links do not expire unless the owner deletes them.
+
+**Non-functional**
+
+- Redirects must be fast. A slow redirect is a slow page for someone else's website.
+- The service must stay up. A dead redirect breaks every place the link was shared.
+- Short codes must not be guessable in order, and must never collide.
+
+## Back-of-envelope estimate
+
+Assume 100 million new links per month, and 100 redirects for every link created.
+
+| Quantity | Calculation | Result |
+| --- | --- | --- |
+| Writes per second | 100,000,000 / (30 x 86,400 seconds) | about 40 |
+| Reads per second | 40 x 100 | about 4,000 |
+| Peak reads per second | 4,000 x 3 | about 12,000 |
+| Links stored in 5 years | 100,000,000 x 12 x 5 | 6 billion |
+| Storage | 6 billion x about 500 bytes | about 3 TB |
+| Code length | 62 characters, 7 long: 62 to the power 7 | about 3.5 trillion, enough |
+
+Two conclusions follow. The system is about **99% reads**, so a cache will pay off enormously. And 3 TB is small enough for a replicated database without partitioning, at least for years.
+
+## Shaping the design
+
+1. **Stateless app servers behind a load balancer.** At 12,000 requests per second and about 1,000 per server, you need well over a dozen servers once you leave headroom. Revisit the [scalability lesson](/learn/concepts/scalability) for the sizing arithmetic.
+2. **A cache in front of the database.** A small set of popular links gets most of the traffic, which is the ideal pattern for a [cache](/learn/concepts/caching). Even a 90% hit ratio cuts database reads by ten times.
+3. **A replicated database.** The data is a simple key to value lookup. Use a second copy so that one failure does not take the service down, as in the [replication lesson](/learn/concepts/replication).
+
+### Generating the short code
+
+| Approach | How | Trade-off |
+| --- | --- | --- |
+| Hash the long URL and take 7 characters | Simple and stateless | Two URLs can collide, so you must check and retry |
+| A global counter, encoded in base 62 | No collisions | Needs a counter service, and sequential codes are guessable unless you scramble them |
+| Pre-generated ranges | Each server takes a block of numbers to hand out | A little coordination, then no collisions and no hot spot |
+
+### Redirect status code
+
+A **301** (permanent) lets browsers cache the redirect, which reduces your traffic but hides repeat clicks from you. A **302** (temporary) means every click reaches you, which makes click analytics possible but costs more. Pick by whether you need the analytics.
+
+## What the checker looks at
+
+The simulator sends the 12,000 requests per second peak at your design, with 99% reads. It checks that the design copes without errors and with a 300 ms slowest-1% latency, that nothing runs hotter than 80%, that a cache is present, that there is no single point of failure, and that losing an app server or a database replica does not cause errors.
+
+<Callout type="note">
+  The simulator is a deliberate simplification: each request follows one path, and capacities are round numbers. Treat it as a way to see which component fails first, not as a benchmark.
+</Callout>
+
+<StudyLink id="url-shortener">Design it on the canvas</StudyLink>
+
+## Trade-offs to think about afterwards
+
+- What happens to your cache hit ratio when a link goes viral? Does one hot key worry you? See [partitioning](/learn/concepts/partitioning).
+- A cached redirect can outlive a deleted link. How stale is acceptable?
+- If the database primary fails, which links can no longer be created, and which can still be read?
+
+## Check your understanding
+
+<Quiz
+  question="Why is a cache especially effective for a URL shortener?"
+  options={[
+    "The workload is mostly reads, and a small set of popular links gets most of them.",
+    "Short codes are too long to look up in a database.",
+    "Caches guarantee that deleted links stop working at once.",
+    "Caches make writes faster.",
+  ]}
+  answer={0}
+  explanation="With about 99% reads concentrated on popular links, a modest cache absorbs most requests and cuts database load by a large factor."
+/>
+
+<Quiz
+  question="You use a 301 redirect instead of a 302. What is the main consequence?"
+  options={[
+    "Browsers can cache the redirect, so you serve fewer requests but see fewer clicks.",
+    "The short link stops working after 24 hours.",
+    "Redirects become slower.",
+    "Short codes can no longer collide.",
+  ]}
+  answer={0}
+  explanation="A permanent redirect can be remembered by the browser, which reduces load and also means repeat clicks never reach your servers."
+/>

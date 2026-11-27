@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState } from "react";
 import { useDesignStore } from "./store";
 
@@ -7,6 +8,7 @@ const button =
   "rounded border border-zinc-300 px-3 py-1 text-sm hover:border-sky-500 focus-visible:outline-2 focus-visible:outline-sky-500 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-700";
 
 export function Toolbar() {
+  const study = useDesignStore((s) => s.study);
   const running = useDesignStore((s) => s.running);
   const setRunning = useDesignStore((s) => s.setRunning);
   const canUndo = useDesignStore((s) => s.timeline.past.length > 0);
@@ -37,7 +39,12 @@ export function Toolbar() {
 
   return (
     <header className="flex flex-wrap items-center gap-2 border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
-      <h1 className="mr-2 text-base font-semibold">Playground</h1>
+      <h1 className="mr-2 text-base font-semibold">{study ? `Design: ${study.title}` : "Playground"}</h1>
+      {study && (
+        <Link href={`/learn/case-studies/${study.id}`} className="mr-2 text-sm text-sky-700 hover:underline dark:text-sky-400">
+          Back to the lesson
+        </Link>
+      )}
       <button
         type="button"
         aria-pressed={running}

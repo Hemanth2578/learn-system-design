@@ -1,0 +1,98 @@
+export const lesson = {
+  title: "Design a chat system",
+  summary: "Deliver messages in real time, keep each conversation in order, and never lose a message.",
+  order: 3,
+  minutes: 10,
+  prerequisites: ["concepts/queues", "concepts/partitioning", "concepts/consistency"],
+};
+
+# Design a chat system
+
+A chat system moves small messages between people with low delay, keeps a durable history, and has to cope with users who are online one minute and offline the next. It is the opposite of the URL shortener: write-heavy, stateful, and order matters.
+
+## Requirements
+
+**Functional**
+
+- One-to-one and group conversations.
+- Messages are delivered in real time to online users, and kept for those offline.
+- A conversation's history can be loaded.
+
+**Non-functional**
+
+- Low delivery delay, around a few hundred milliseconds.
+- No lost messages. A message that was sent must eventually arrive.
+- Messages in a conversation appear in the same order for everyone.
+
+## Back-of-envelope estimate
+
+Assume 10 million daily users sending 40 messages each per day.
+
+| Quantity | Calculation | Result |
+| --- | --- | --- |
+| Messages per day | 10,000,000 x 40 | 400 million |
+| Messages per second | 400,000,000 / 86,400 | about 4,600 |
+| Peak messages per second | 4,600 x 2.5 | about 12,000 |
+| Storage per day | 400,000,000 x 100 bytes | about 40 GB |
+| Storage per year | 40 GB x 365 | about 14.6 TB |
+| Concurrent connections | 20% of 10,000,000 online at once (an assumption) | 2 million |
+| Connection servers | 2,000,000 / about 100,000 per server | about 20 |
+
+Connections drive the server count here, not request volume: each online user holds a long-lived connection, and a server can only hold so many. That is why the number of connection servers lands near the same figure as the throughput maths.
+
+## Shaping the design
+
+1. **Connection servers.** Clients keep a persistent connection (for example WebSocket) to a connection server, which sends and receives messages. A load balancer spreads new connections across them.
+2. **Persist through a queue.** Writing every message straight to the database ties delivery to database speed. Instead the server puts the message on a [queue](/learn/concepts/queues), and writers store it, so a burst fills the queue rather than failing sends. Delivery to online recipients does not wait for the write.
+3. **Partition by conversation.** Store messages in a partitioned database keyed by conversation id. All of a conversation's messages live together, which gives you a single place to assign order. See [partitioning](/learn/concepts/partitioning).
+4. **Cache recent history.** Opening a chat reads the latest few messages, again and again. Keep them in a [cache](/learn/concepts/caching).
+
+### Order and duplicates
+
+Give each message an id and a per-conversation sequence number assigned in one place. Clients sort by sequence number. Retries after a failure can deliver a message twice, so clients and writers treat repeats of the same id as one message, which is the idempotent handling from the queues lesson.
+
+### Online and offline
+
+If the recipient is connected to another server, route the message there. If not, store it, and send a push notification. When they reconnect, they fetch everything after the last sequence number they saw. This is the same idea as a log with consumer offsets.
+
+## What the checker looks at
+
+It sends the 12,000 requests per second peak, mostly sends (75% writes). It checks capacity and a 300 ms latency limit, headroom, a queue on the write path with no growing backlog, a cache for history, a message store with more than one shard, no single point of failure, and that losing an app server is survivable.
+
+<Callout type="warning">
+  The simulator treats each request as independent, so it cannot show ordering or exactly-once problems. Those are design reasoning, not something the checker can test.
+</Callout>
+
+<StudyLink id="chat-system">Design it on the canvas</StudyLink>
+
+## Trade-offs to think about afterwards
+
+- A group with 100,000 members: do you fan the message out to each member, or let members pull it?
+- A connection server dies. What do its 100,000 users experience, and how fast do they recover?
+- Do you need every device to see exactly the same order, or only the same set of messages eventually? See [consistency](/learn/concepts/consistency).
+
+## Check your understanding
+
+<Quiz
+  question="Why store messages through a queue instead of writing each one directly to the database?"
+  options={[
+    "A burst of messages fills the queue instead of overloading the database, so sends keep working.",
+    "Queues guarantee messages arrive in the right order across all conversations.",
+    "Databases cannot store small records.",
+    "It removes the need for connection servers.",
+  ]}
+  answer={0}
+  explanation="The queue decouples delivery from storage speed. It absorbs spikes, and writers drain it at the rate the database can sustain."
+/>
+
+<Quiz
+  question="Why partition the message store by conversation id?"
+  options={[
+    "All messages in a conversation are kept together, so order and history lookups stay in one place.",
+    "It makes every user see messages faster.",
+    "It removes the need for replicas.",
+    "It means no conversation can ever become popular.",
+  ]}
+  answer={0}
+  explanation="Keying by conversation keeps related messages on one partition, which makes ordering and history reads simple. A very busy conversation can still be a hot spot."
+/>

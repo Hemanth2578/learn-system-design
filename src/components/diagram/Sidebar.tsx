@@ -1,7 +1,8 @@
 "use client";
 
 import { CATALOG, catalogEntry } from "./catalog";
-import { useDesignStore } from "./store";
+import { Choice } from "@/components/learn/widgets/controls";
+import { routeOf, useDesignStore } from "./store";
 import type { NodeKind } from "@/sim";
 
 export const DRAG_MIME = "application/x-system-design-kind";
@@ -48,9 +49,38 @@ function Properties() {
   const beginEdit = useDesignStore((s) => s.beginEdit);
   const removeNode = useDesignStore((s) => s.removeNode);
   const toggleFailed = useDesignStore((s) => s.toggleFailed);
+  const selectedEdge = useDesignStore((s) => s.edges.find((e) => e.selected));
+  const setEdgeRoute = useDesignStore((s) => s.setEdgeRoute);
+
+  if (!selected && selectedEdge) {
+    return (
+      <section aria-labelledby="edge-heading" className="space-y-3">
+        <h2 id="edge-heading" className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+          Connection
+        </h2>
+        <p className="text-xs text-zinc-600 dark:text-zinc-400">
+          {selectedEdge.source} to {selectedEdge.target}
+        </p>
+        <Choice
+          label="Carries"
+          value={routeOf(selectedEdge)}
+          options={[
+            { value: "all", label: "All requests" },
+            { value: "read", label: "Reads only" },
+            { value: "write", label: "Writes only" },
+          ]}
+          onChange={(route) => setEdgeRoute(selectedEdge.id, route)}
+        />
+        <p className="text-xs text-zinc-600 dark:text-zinc-400">
+          Send reads to a cache and writes to a queue by giving each connection its own route. Press Backspace to delete the
+          connection.
+        </p>
+      </section>
+    );
+  }
 
   if (!selected) {
-    return <p className="text-xs text-zinc-500">Select a component to edit it, or press Backspace to delete it.</p>;
+    return <p className="text-xs text-zinc-500">Select a component or connection to edit it, or press Backspace to delete it.</p>;
   }
   const { kind, config } = selected.data;
   const entry = catalogEntry(kind);
