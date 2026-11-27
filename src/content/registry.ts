@@ -1,0 +1,31 @@
+import type { ComponentType } from "react";
+import { makeSummary, validateCatalog, type LessonSummary, type Track } from "@/lib/lessons";
+import * as scalability from "./concepts/scalability.mdx";
+
+export interface LessonEntry {
+  readonly summary: LessonSummary;
+  readonly Content: ComponentType;
+}
+
+/** An MDX module exports its component as `default` and its metadata as `lesson`. */
+interface LessonModule {
+  readonly default: ComponentType;
+  readonly lesson: unknown;
+}
+
+function entry(track: Track, slug: string, module: unknown): LessonEntry {
+  const m = module as LessonModule;
+  return { summary: makeSummary(track, slug, m.lesson), Content: m.default };
+}
+
+// To add a lesson: create the .mdx file, export `lesson`, then list it here.
+export const ENTRIES: readonly LessonEntry[] = [entry("concepts", "scalability", scalability)];
+
+export const LESSONS: readonly LessonSummary[] = ENTRIES.map((e) => e.summary);
+
+// Fail the build, with a readable message, on broken prerequisites or duplicate ordering.
+const problems = validateCatalog(LESSONS);
+if (problems.length > 0) throw new Error(`Lesson catalog is invalid:\n- ${problems.join("\n- ")}`);
+
+export const findEntry = (track: string, slug: string): LessonEntry | undefined =>
+  ENTRIES.find((e) => e.summary.track === track && e.summary.slug === slug);

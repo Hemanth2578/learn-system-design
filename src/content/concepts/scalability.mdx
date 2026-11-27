@@ -1,0 +1,64 @@
+export const lesson = {
+  title: "Scalability and load balancing",
+  summary: "How to keep a service fast as traffic grows: scale out, balance the load, and size for headroom.",
+  order: 1,
+  minutes: 6,
+};
+
+# Scalability and load balancing
+
+A system is **scalable** when you can handle more load by adding resources, without redesigning it. Two questions matter: how much can one machine handle, and what happens when one is not enough?
+
+## Scale up or scale out
+
+| Approach | What you do | Limits |
+| --- | --- | --- |
+| Vertical (scale up) | Move to a bigger machine | There is a biggest machine. It is also still one machine that can fail. |
+| Horizontal (scale out) | Run many identical machines | You need a way to share traffic, and your servers must cooperate. |
+
+Most web services scale out, because it also gives you redundancy: losing one of ten servers is an annoyance, while losing the only server is an outage.
+
+## The load balancer
+
+A **load balancer** sits in front of a group of servers and spreads requests across them. It also runs health checks, so a failed server stops receiving traffic and users do not notice.
+
+For this to work, servers should be **stateless**: any server can answer any request, because anything that must persist (sessions, carts, data) lives in a shared store such as a database or cache.
+
+## Sizing with headroom
+
+Servers are not equally happy at every load. As utilisation approaches 100%, requests queue up and latency climbs sharply. So you do not size for the average load. You size for the peak, and you keep utilisation well below the limit.
+
+A worked example. One app server handles 1,000 requests per second (rps) at full load. Your peak is 3,000 rps, and you want to stay at or below 75% utilisation:
+
+```text
+servers = peak / (capacity per server x target utilisation)
+        = 3000 / (1000 x 0.75)
+        = 4
+```
+
+<Callout type="tip">
+  Open the [playground](/playground), set the workload to 3,000 rps and press Run. The single app server is overloaded. Select it, set its replicas to 4, and watch the errors disappear. Then look at which component became the bottleneck instead.
+</Callout>
+
+Removing one bottleneck usually reveals the next one. Scaling is a loop: measure, find the most loaded component, fix it, repeat.
+
+## Check your understanding
+
+<Quiz
+  question="A service peaks at 9,000 rps. Each server handles 1,500 rps at full load, and you want utilisation at or below 60%. How many servers do you need?"
+  options={["6", "7", "10", "12"]}
+  answer={2}
+  explanation="Usable capacity per server is 1,500 x 0.6 = 900 rps, and 9,000 / 900 = 10 servers."
+/>
+
+<Quiz
+  question="Why should servers behind a load balancer usually be stateless?"
+  options={[
+    "Any server can handle any request, so adding or losing a server does not change what users see.",
+    "Stateless servers use less memory than stateful ones.",
+    "Load balancers are unable to forward traffic to servers that keep state.",
+    "Stateless servers always respond faster.",
+  ]}
+  answer={0}
+  explanation="Keeping state in a shared store means the load balancer can send a request to any healthy server. Sticky routing is possible, but it makes failures and scaling harder."
+/>
